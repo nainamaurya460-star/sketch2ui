@@ -3,6 +3,7 @@ Phase 2 & Priority 3: Heuristic Rules Engine & Semantic Layout-to-Code Synthesiz
 Location: app/services/heuristic_service.py
 """
 import json
+import re
 from typing import List, Dict, Any, Tuple, Optional
 import cv2
 import numpy as np
@@ -193,7 +194,15 @@ def _normalize_detected_element(raw_elem: Dict[str, Any], idx: int) -> Dict[str,
         "text": raw_elem.get("text"),
         "label_above": raw_elem.get("label_above"),
         "placeholder": raw_elem.get("placeholder"),
+        "type": raw_elem.get("type"),
         "variant": raw_elem.get("variant"),
+        "subtitle": raw_elem.get("subtitle"),
+        "context": raw_elem.get("context"),
+        "brand_name": raw_elem.get("brand_name"),
+        "highlight_text": raw_elem.get("highlight_text"),
+        "href": raw_elem.get("href"),
+        "checked": raw_elem.get("checked"),
+        "level": raw_elem.get("level"),
         "children": []
     }
 
@@ -673,7 +682,8 @@ def build_spatial_hierarchy(elements: List[Dict[str, Any]]) -> List[Dict[str, An
     non_container_types = {
         "heading", "header", "title", "label", "paragraph", "desc",
         "button", "btn", "submit", "textbox", "input", "input_field", "textfield",
-        "checkbox", "radiobutton", "radio", "link"
+        "checkbox", "radiobutton", "radio", "link", "footerlink", "footer_link",
+        "brandheader", "brand_header", "heroimage", "hero_image", "image", "img", "photo"
     }
     
     # Check parent-child enclosure
@@ -706,6 +716,307 @@ def build_spatial_hierarchy(elements: List[Dict[str, Any]]) -> List[Dict[str, An
     return root_elements
 
 
+_RAW_PLACEHOLDER_NOISE = {
+    "image", "img", "image asset", "image placeholder", "logo", "photo",
+    "textbox", "input", "input_field", "text_box", "textfield",
+    "action button", "button", "container", "card"
+}
+
+
+def _clean_ocr_text_value(raw: Any) -> Optional[str]:
+    """Sanitizes noisy OCR artifacts while preserving valid labels, emails, and passwords."""
+    if raw is None:
+        return None
+    text = re.sub(r"\s+", " ", str(raw)).strip()
+    if not text:
+        return None
+    # Strip stray leading/trailing wireframe punctuation while keeping @, ?, !, *, •
+    text = text.strip(" ._-|~`'\":;,[](){}\\/")
+    if not text:
+        return None
+    # Reject merged multi-field OCR garbage or heavy symbol noise
+    non_alnum = sum(1 for ch in text if not (ch.isalnum() or ch in " .@_-?!'•*"))
+    if len(text) > 50 or (len(text) > 4 and non_alnum / len(text) > 0.35):
+        return None
+    if text.lower() in _RAW_PLACEHOLDER_NOISE:
+        return None
+    return text
+
+
+def _infer_heading_subtitle(
+    heading_text: str,
+    explicit_subtitle: Optional[str] = None,
+    page_intent: Optional[str] = None
+) -> Optional[str]:
+    """Provides realistic SaaS microcopy subtitles when absent on key page headings."""
+    if explicit_subtitle and str(explicit_subtitle).strip():
+        return str(explicit_subtitle).strip()
+    h_low = (heading_text or "").lower()
+    if any(k in h_low for k in ["welcome back", "sign in", "log in", "login"]):
+        return "Sign in to continue to your account"
+    if any(k in h_low for k in ["create account", "sign up", "get started", "register"]):
+        return "Get started with your free workspace"
+    if any(k in h_low for k in ["dashboard", "analytics", "overview"]):
+        return "Real-time metrics and workspace activity"
+    if page_intent == "login":
+        return "Sign in to continue to your account"
+    if page_intent == "signup":
+        return "Create your account to get started"
+    return None
+
+
+def _render_brand_or_hero_image(
+    attr: str,
+    context: Optional[str] = None,
+    caption: Optional[str] = None,
+    brand_name: Optional[str] = None,
+    w: Optional[int] = None,
+    h: Optional[int] = None,
+    c_type: str = "image"
+) -> str:
+    """
+    Renders either a sleek Brand Emblem / Logo Mark (for auth_logo / small square top boxes)
+    or a styled Gradient Mesh Hero Visual (for wide banner / hero images).
+    Never emits raw 'Image Asset' or 'Image Placeholder' boxes.
+    """
+    ct = (c_type or "image").lower()
+    ctx = (context or "").lower()
+    is_small_square = bool(
+        w and h and h > 0 and (0.55 <= (float(w) / float(h)) <= 1.75) and w <= 180 and h <= 160
+    )
+    is_logo = ("brand" in ct) or (ctx == "auth_logo") or (is_small_square and "hero" not in ct and ctx != "banner")
+
+    clean_brand = _clean_ocr_text_value(brand_name) or _clean_ocr_text_value(caption)
+
+    if is_logo:
+        brand_line = (
+            f'\n  <span {attr}="text-xs font-semibold tracking-wide text-slate-300">{clean_brand}</span>'
+            if clean_brand else ""
+        )
+        return (
+            f'<div {attr}="flex flex-col items-center text-center space-y-2 pb-1">\n'
+            f'  <div {attr}="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">\n'
+            f'    <svg {attr}="w-6 h-6 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">\n'
+            f'      <path d="M12 2L2 7l10 5 10-5-10-5z" />\n'
+            f'      <path d="M2 17l10 5 10-5" />\n'
+            f'      <path d="M2 12l10 5 10-5" />\n'
+            f'    </svg>\n'
+            f'  </div>{brand_line}\n'
+            f'</div>'
+        )
+
+    hero_caption = clean_brand or "Featured Visual"
+    return (
+        f'<div {attr}="relative w-full aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10 shadow-inner flex items-center justify-center p-6">\n'
+        f'  <div {attr}="absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-500/20 blur-2xl" />\n'
+        f'  <div {attr}="absolute -bottom-10 -right-10 w-40 h-40 rounded-full bg-blue-600/20 blur-2xl" />\n'
+        f'  <div {attr}="relative z-10 flex flex-col items-center text-center gap-2">\n'
+        f'    <div {attr}="w-10 h-10 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center">\n'
+        f'      <svg {attr}="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">\n'
+        f'        <rect x="3" y="3" width="18" height="18" rx="3" />\n'
+        f'        <circle cx="8.5" cy="8.5" r="1.5" />\n'
+        f'        <path d="M21 15l-5-5L5 21" />\n'
+        f'      </svg>\n'
+        f'    </div>\n'
+        f'    <span {attr}="text-xs font-medium text-slate-300">{hero_caption}</span>\n'
+        f'  </div>\n'
+        f'</div>'
+    )
+
+
+def _render_heading_markup(
+    attr: str,
+    text: str,
+    subtitle: Optional[str] = None,
+    tag: str = "h1",
+    centered: bool = False
+) -> str:
+    """Renders crisp SaaS typography with optional muted subtitle."""
+    h_tag = f'<{tag} {attr}="text-2xl font-bold tracking-tight text-white">{text}</{tag}>'
+    if subtitle:
+        align_cls = "space-y-1 text-center" if centered else "space-y-1"
+        return (
+            f'<div {attr}="{align_cls}">\n'
+            f'  {h_tag}\n'
+            f'  <p {attr}="text-sm text-slate-400 mt-1">{subtitle}</p>\n'
+            f'</div>'
+        )
+    return h_tag
+
+
+def _resolve_input_fields(
+    raw_label: Optional[str],
+    raw_text: Optional[str],
+    raw_placeholder: Optional[str],
+    explicit_type: Optional[str],
+    count: int,
+    placeholder_override: Optional[str] = None
+) -> Tuple[str, str, str]:
+    """
+    Resolves clean explicit <label>, HTML5 input type, and realistic placeholder
+    while sanitizing merged OCR garbage.
+    Returns: (label_text, input_type, placeholder)
+    """
+    clean_label = _clean_ocr_text_value(raw_label)
+    clean_placeholder = _clean_ocr_text_value(raw_placeholder)
+    clean_text = _clean_ocr_text_value(raw_text)
+
+    if clean_label and clean_label.lower() in _RAW_PLACEHOLDER_NOISE:
+        clean_label = None
+
+    candidate_ph = placeholder_override or clean_placeholder or clean_text or ""
+    in_type = _infer_input_type(explicit_type, candidate_ph, clean_label)
+
+    # Always resolve a crisp explicit label
+    if clean_label:
+        label_text = clean_label
+    elif in_type == "email":
+        label_text = "Email Address"
+    elif in_type == "password":
+        label_text = "Password"
+    elif in_type == "tel":
+        label_text = "Phone Number"
+    elif in_type == "search":
+        label_text = "Search"
+    elif placeholder_override and "first" in placeholder_override.lower():
+        label_text = "First Name"
+    elif placeholder_override and "last" in placeholder_override.lower():
+        label_text = "Last Name"
+    elif clean_text and len(clean_text.split()) <= 3 and "@" not in clean_text:
+        label_text = clean_text.title()
+    else:
+        default_pairs = [
+            ("Email Address", "email", "you@example.com"),
+            ("Password", "password", "••••••••"),
+            ("Full Name", "text", "Alex Morgan"),
+            ("Workspace Name", "text", "Acme Studio"),
+        ]
+        label_text, in_type, fallback_ph = default_pairs[(count - 1) % len(default_pairs)]
+        if not candidate_ph:
+            candidate_ph = fallback_ph
+
+    # Resolve realistic placeholder
+    if placeholder_override:
+        placeholder = placeholder_override
+    elif clean_placeholder:
+        placeholder = clean_placeholder
+    elif clean_text and clean_text.lower() != label_text.lower():
+        placeholder = clean_text
+    elif in_type == "email":
+        placeholder = "you@example.com"
+    elif in_type == "password":
+        placeholder = "••••••••"
+    elif in_type == "tel":
+        placeholder = "+1 (555) 000-0000"
+    elif in_type == "search":
+        placeholder = "Search..."
+    else:
+        placeholder = f"Enter {label_text.lower()}..."
+
+    return label_text, in_type, placeholder
+
+
+def _render_textbox_markup(
+    attr: str,
+    label_text: str,
+    input_type: str,
+    placeholder: str,
+    in_row: bool = False
+) -> str:
+    """Always renders an explicit <label> above a styled <input> with clean focus ring."""
+    container_w = "flex-1 w-full" if in_row else "w-full"
+    return (
+        f'<div {attr}="{container_w} space-y-1.5">\n'
+        f'  <label {attr}="block text-xs font-medium text-zinc-300">{label_text}</label>\n'
+        f'  <input type="{input_type}" placeholder="{placeholder}" {attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all" />\n'
+        f'</div>'
+    )
+
+
+def _render_checkbox_markup(attr: str, label: str, checked: bool = False) -> str:
+    """Renders a styled custom-accent checkbox."""
+    checked_str = "defaultChecked " if (checked and attr == "className") else ("checked " if checked else "")
+    return (
+        f'<label {attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">\n'
+        f'  <input type="checkbox" {checked_str}{attr}="w-4 h-4 rounded bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />\n'
+        f'  <span>{label}</span>\n'
+        f'</label>'
+    )
+
+
+def _render_link_markup(attr: str, text: str, href: str = "#details") -> str:
+    """Renders an interactive styled link."""
+    return f'<a href="{href}" {attr}="text-xs text-cyan-400 hover:text-cyan-300 hover:underline underline-offset-2 transition-colors">{text}</a>'
+
+
+def _render_footer_link_markup(
+    attr: str,
+    text: str,
+    highlight_text: Optional[str] = None,
+    href: str = "#signup"
+) -> str:
+    """Renders centered account/footer prompt with highlighted CTA link."""
+    raw = (text or "Don't have an account?").strip()
+    hi = (highlight_text or "").strip()
+    if not hi and "?" in raw:
+        parts = raw.split("?", 1)
+        prefix = parts[0].strip() + "?"
+        hi = parts[1].strip() or "Sign Up"
+    elif not hi:
+        lower_raw = raw.lower()
+        matched_cta = None
+        for cta in ["Sign Up", "Sign In", "Log In", "Register", "Create one"]:
+            if cta.lower() in lower_raw:
+                idx = lower_raw.rfind(cta.lower())
+                prefix = raw[:idx].strip()
+                hi = raw[idx:].strip()
+                matched_cta = True
+                break
+        if not matched_cta:
+            prefix = raw
+            hi = "Sign Up"
+    else:
+        prefix = raw
+
+    return (
+        f'<p {attr}="text-xs text-slate-400 mt-4 text-center">\n'
+        f'  {prefix} <a href="{href}" {attr}="text-cyan-400 font-medium hover:underline">{hi}</a>\n'
+        f'</p>'
+    )
+
+
+def _render_button_markup(
+    attr: str,
+    text: str,
+    variant: str = "primary",
+    full_width: bool = True
+) -> str:
+    """Renders production CTA or secondary outline button."""
+    if variant == "secondary":
+        return (
+            f'<button {attr}="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 '
+            f'font-semibold text-xs transition-all cursor-pointer">{text}</button>'
+        )
+    w_cls = "w-full " if full_width else ""
+    return (
+        f'<button {attr}="{w_cls}py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 '
+        f'hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold text-xs '
+        f'shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{text}</button>'
+    )
+
+
+def _is_footer_prompt_text(text: Optional[str]) -> bool:
+    if not text:
+        return False
+    low = text.lower()
+    return (
+        "don't have an account" in low
+        or "already have an account" in low
+        or "new here?" in low
+        or "need an account" in low
+    )
+
+
 def _render_element_markup(
     elem: Dict[str, Any],
     ctx_counts: Dict[str, int],
@@ -716,12 +1027,11 @@ def _render_element_markup(
 ) -> str:
     """
     Synthesizes clean, responsive React JSX and Tailwind CSS markup:
-      - Button -> primary cyan or secondary outline
-      - TextBox / input_field -> w-full or flex-1 w-full in row
-      - Heading -> <h2 className="...">...</h2>
-      - Paragraph / Label -> <p className="...">...</p>
-      - Image -> <div className="...">Image Placeholder</div>
-      - CheckBox, RadioButton, Select, Link
+      - BrandHeader / HeroImage / Image -> Brand Emblem or Gradient Mesh Visual
+      - Heading -> text-2xl bold heading + optional muted subtitle
+      - TextBox / input_field -> explicit <label> + focus-ring <input>
+      - Button -> gradient primary CTA or secondary outline
+      - CheckBox, RadioButton, Select, Link, FooterLink
     """
     name_lower = (elem.get("class_name") or elem.get("name") or elem.get("label", "")).lower().replace("-", "_").replace(" ", "_")
     count = ctx_counts.get(name_lower, 0) + 1
@@ -729,117 +1039,93 @@ def _render_element_markup(
 
     attr = "className" if is_jsx else "class"
 
+    # 0. FooterLink (explicit or detected footer prompt text)
+    if name_lower in ["footer_link", "footerlink", "footer"] or _is_footer_prompt_text(elem.get("text")):
+        return _render_footer_link_markup(
+            attr=attr,
+            text=elem.get("text") or "Don't have an account?",
+            highlight_text=elem.get("highlight_text"),
+            href=elem.get("href") or "#signup",
+        )
+
     # 1. Heading
     if name_lower in ["heading", "title", "header"]:
-        extracted_text = elem.get("text")
-        if extracted_text and extracted_text.strip():
-            text = extracted_text.strip()
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
+        if extracted_text:
+            text = extracted_text
         else:
             heading_texts = [
-                "Synthesized Wireframe",
+                "Welcome Back",
                 "Account Settings",
                 "Project Overview",
                 "Component Details",
                 "Dashboard Analytics"
             ]
             text = heading_texts[(count - 1) % len(heading_texts)]
-        return f'<{ "h2" if count > 1 else "h1" } {attr}="text-lg font-bold tracking-tight text-white">{text}</{ "h2" if count > 1 else "h1" }>'
+        subtitle = _infer_heading_subtitle(text, explicit_subtitle=elem.get("subtitle"))
+        tag = "h2" if (count > 1 or (elem.get("level") and int(elem.get("level", 1)) > 1)) else "h1"
+        return _render_heading_markup(attr=attr, text=text, subtitle=subtitle, tag=tag)
 
     # 2. Button
     elif name_lower in ["button", "btn", "submit"]:
-        extracted_text = elem.get("text")
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
         if is_secondary_btn and elem.get("variant") != "primary":
             sec_count = ctx_counts.get("sec_btn", 0) + 1
             ctx_counts["sec_btn"] = sec_count
-            if extracted_text and extracted_text.strip():
-                text = extracted_text.strip()
+            if extracted_text:
+                text = extracted_text
             else:
                 sec_texts = ["Cancel", "Reset", "Previous", "Dismiss"]
                 text = sec_texts[(sec_count - 1) % len(sec_texts)]
-            return (
-                f'<button {attr}="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 '
-                f'font-semibold text-xs transition-all cursor-pointer">{text}</button>'
-            )
+            return _render_button_markup(attr=attr, text=text, variant="secondary", full_width=False)
         else:
-            if extracted_text and extracted_text.strip():
-                text = extracted_text.strip()
+            if extracted_text:
+                text = extracted_text
             elif in_row:
                 prim_count = ctx_counts.get("prim_btn", 0) + 1
                 ctx_counts["prim_btn"] = prim_count
-                btn_texts = ["Submit", "Save Changes", "Confirm Action", "Explore More", "Get Started"]
+                btn_texts = ["Submit", "Save Changes", "Confirm", "Continue", "Get Started"]
                 text = btn_texts[(prim_count - 1) % len(btn_texts)]
             else:
-                btn_texts = ["Get Started", "Submit Request", "Save Changes", "Confirm Action", "Explore More"]
+                btn_texts = ["Get Started", "Sign In", "Save Changes", "Continue", "Explore More"]
                 text = btn_texts[(count - 1) % len(btn_texts)]
-            return (
-                f'<button {attr}="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black '
-                f'font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{text}</button>'
-            )
+            return _render_button_markup(attr=attr, text=text, variant="primary", full_width=not in_row)
 
     # 3. TextBox / input_field
     elif name_lower in ["textbox", "input_field", "input", "text_box", "textfield"]:
-        extracted_text = elem.get("placeholder") or elem.get("text")
-        label_text = elem.get("label_above")
-        raw_label = elem.get("label")
-        if not label_text and raw_label and raw_label.lower() not in ["textbox", "input", "textfield", "input_field"]:
-            label_text = raw_label
+        raw_label = elem.get("label_above")
+        if not raw_label and elem.get("label") and str(elem.get("label")).lower() not in ["textbox", "input", "textfield", "input_field"]:
+            raw_label = elem.get("label")
 
-        if extracted_text and str(extracted_text).strip():
-            placeholder = str(extracted_text).strip()
-        elif placeholder_override:
-            placeholder = placeholder_override
-        elif label_text:
-            placeholder = f"Enter {label_text.lower()}..."
-        else:
-            placeholders = [
-                "Enter your email address...",
-                "Enter full name...",
-                "Search components or files...",
-                "Type your response...",
-                "Enter password..."
-            ]
-            placeholder = placeholders[(count - 1) % len(placeholders)]
-
-        explicit_type = (elem.get("type") or "").lower()
-        if explicit_type in ["email", "password", "number", "tel", "search", "text"]:
-            input_type = explicit_type
-        elif "email" in placeholder.lower() or "@" in placeholder or (label_text and "email" in label_text.lower()):
-            input_type = "email"
-        elif "password" in placeholder.lower() or (label_text and "password" in label_text.lower()):
-            input_type = "password"
-        else:
-            input_type = "text"
-
-        width_cls = "flex-1 w-full" if in_row else "w-full"
-        input_markup = (
-            f'<input type="{input_type}" placeholder="{placeholder}" '
-            f'{attr}="{width_cls} px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 '
-            f'text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />'
+        label_text, input_type, placeholder = _resolve_input_fields(
+            raw_label=raw_label,
+            raw_text=elem.get("text"),
+            raw_placeholder=elem.get("placeholder"),
+            explicit_type=elem.get("type"),
+            count=count,
+            placeholder_override=placeholder_override,
         )
-
-        if label_text:
-            container_w = "flex-1 w-full" if in_row else "w-full"
-            return (
-                f'<div {attr}="{container_w} space-y-1.5">\n'
-                f'  <label {attr}="block text-xs font-medium text-zinc-300">{label_text}</label>\n'
-                f'  {input_markup}\n'
-                f'</div>'
-            )
-        return input_markup
+        return _render_textbox_markup(
+            attr=attr,
+            label_text=label_text,
+            input_type=input_type,
+            placeholder=placeholder,
+            in_row=in_row,
+        )
 
     # 4. Paragraph / Label
     elif name_lower in ["paragraph", "label", "text", "description"]:
-        extracted_text = elem.get("text")
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
         if name_lower == "label":
-            if extracted_text and extracted_text.strip():
-                text = extracted_text.strip()
+            if extracted_text:
+                text = extracted_text
             else:
                 labels = ["Email Address", "Full Name", "Project Title", "Category Option", "Preferences"]
                 text = labels[(count - 1) % len(labels)]
             return f'<label {attr}="block text-xs font-medium text-zinc-300">{text}</label>'
         else:
-            if extracted_text and extracted_text.strip():
-                text = extracted_text.strip()
+            if extracted_text:
+                text = extracted_text
             else:
                 paragraphs = [
                     "Turn your hand-drawn wireframes into production-ready UI components instantly.",
@@ -847,57 +1133,57 @@ def _render_element_markup(
                     "Responsive container dynamically optimized for mobile, tablet, and desktop views."
                 ]
                 text = paragraphs[(count - 1) % len(paragraphs)]
-            return f'<p {attr}="text-xs text-zinc-400 leading-relaxed">{text}</p>'
+            return f'<p {attr}="text-xs text-slate-400 leading-relaxed">{text}</p>'
 
-    # 5. Image
-    elif name_lower in ["image", "img", "image_placeholder", "photo"]:
-        return (
-            f'<div {attr}="w-full aspect-video rounded-xl bg-white/5 border border-dashed '
-            f'border-white/10 flex items-center justify-center text-zinc-500 text-xs font-mono">Image Placeholder</div>'
+    # 5. Image / BrandHeader / HeroImage
+    elif name_lower in ["image", "img", "image_placeholder", "photo", "brandheader", "brand_header", "heroimage", "hero_image"]:
+        return _render_brand_or_hero_image(
+            attr=attr,
+            context=elem.get("context"),
+            caption=elem.get("text"),
+            brand_name=elem.get("brand_name"),
+            w=elem.get("w"),
+            h=elem.get("h"),
+            c_type=name_lower,
         )
 
     # 6. CheckBox
     elif name_lower in ["checkbox", "check_box"]:
-        extracted_text = elem.get("text")
-        if extracted_text and extracted_text.strip():
-            text = extracted_text.strip()
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
+        if extracted_text:
+            text = extracted_text
         else:
             checkbox_labels = [
-                "Remember preference on this device",
+                "Remember me",
                 "Enable automated layout synchronization",
                 "I agree to the terms of service"
             ]
             text = checkbox_labels[(count - 1) % len(checkbox_labels)]
-        return (
-            f'<label {attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">\n'
-            f'  <input type="checkbox" {attr}="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />\n'
-            f'  <span>{text}</span>\n'
-            f'</label>'
-        )
+        return _render_checkbox_markup(attr=attr, label=text, checked=bool(elem.get("checked")))
 
     # 7. RadioButton
     elif name_lower in ["radiobutton", "radio_button", "radio"]:
-        extracted_text = elem.get("text")
-        if extracted_text and extracted_text.strip():
-            text = extracted_text.strip()
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
+        if extracted_text:
+            text = extracted_text
         else:
             radio_labels = ["Standard Option", "Pro Tier Workflow", "Enterprise Architecture"]
             text = radio_labels[(count - 1) % len(radio_labels)]
         return (
             f'<label {attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">\n'
-            f'  <input type="radio" name="wireframe_radio_group" {attr}="w-4 h-4 bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />\n'
+            f'  <input type="radio" name="wireframe_radio_group" {attr}="w-4 h-4 bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />\n'
             f'  <span>{text}</span>\n'
             f'</label>'
         )
 
     # 8. Select / Dropdown
     elif name_lower in ["select", "dropdown"]:
-        extracted_text = elem.get("text")
-        first_opt = extracted_text.strip() if (extracted_text and extracted_text.strip()) else "Select an option..."
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
+        first_opt = extracted_text if extracted_text else "Select an option..."
         width_cls = "flex-1 w-full" if in_row else "w-full"
         return (
             f'<select {attr}="{width_cls} px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 '
-            f'text-white text-xs focus:outline-none focus:border-cyan-500/50 cursor-pointer">\n'
+            f'text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 cursor-pointer">\n'
             f'  <option {attr}="bg-[#090b10] text-white">{first_opt}</option>\n'
             f'  <option {attr}="bg-[#090b10] text-white">Default Configuration</option>\n'
             f'  <option {attr}="bg-[#090b10] text-white">Production Mode</option>\n'
@@ -906,16 +1192,16 @@ def _render_element_markup(
 
     # 9. Link
     elif name_lower in ["link", "anchor"]:
-        extracted_text = elem.get("text")
-        link_text = extracted_text.strip() if (extracted_text and extracted_text.strip()) else "Explore Documentation"
-        return f'<a href="#details" {attr}="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">{link_text} &rarr;</a>'
+        extracted_text = _clean_ocr_text_value(elem.get("text"))
+        link_text = extracted_text if extracted_text else "Forgot Password?"
+        return _render_link_markup(attr=attr, text=link_text, href=elem.get("href") or "#details")
 
     # Fallback element
     else:
         capitalized = elem["name"].replace("_", " ").title()
         return (
             f'<div {attr}="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-xs text-zinc-300 flex items-center justify-between">\n'
-            f'  <span>{capitalized} Component</span>\n'
+            f'  <span>{capitalized}</span>\n'
             f'  <span {attr}="font-mono text-[10px] text-cyan-400">{elem["conf"]}</span>\n'
             f'</div>'
         )
@@ -1075,20 +1361,30 @@ def synthesize_layout_code(
             f'export default function {project_name.replace(" ", "")}() {{\n'
             '  return (\n'
             '    <div className="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
-            f'      <h2 className="text-lg font-bold tracking-tight text-white">{project_name}</h2>\n'
-            '      <p className="text-xs text-zinc-400 leading-relaxed">No distinct elements detected. Showing base template.</p>\n'
-            '      <input type="text" placeholder="Enter text..." className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />\n'
-            '      <button className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">Submit</button>\n'
+            '      <div className="space-y-1">\n'
+            f'        <h2 className="text-2xl font-bold tracking-tight text-white">{project_name}</h2>\n'
+            '        <p className="text-sm text-slate-400 mt-1">Sign in or configure your workspace below.</p>\n'
+            '      </div>\n'
+            '      <div className="w-full space-y-1.5">\n'
+            '        <label className="block text-xs font-medium text-zinc-300">Email Address</label>\n'
+            '        <input type="email" placeholder="you@example.com" className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all" />\n'
+            '      </div>\n'
+            '      <button className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">Continue</button>\n'
             '    </div>\n'
             '  );\n'
             '}'
         )
         tailwind_empty = (
             f'<div class="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
-            f'  <h2 class="text-lg font-bold tracking-tight text-white">{project_name}</h2>\n'
-            f'  <p class="text-xs text-zinc-400 leading-relaxed">No distinct elements detected. Showing base template.</p>\n'
-            f'  <input type="text" placeholder="Enter text..." class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />\n'
-            f'  <button class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">Submit</button>\n'
+            f'  <div class="space-y-1">\n'
+            f'    <h2 class="text-2xl font-bold tracking-tight text-white">{project_name}</h2>\n'
+            f'    <p class="text-sm text-slate-400 mt-1">Sign in or configure your workspace below.</p>\n'
+            f'  </div>\n'
+            f'  <div class="w-full space-y-1.5">\n'
+            f'    <label class="block text-xs font-medium text-zinc-300">Email Address</label>\n'
+            f'    <input type="email" placeholder="you@example.com" class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all" />\n'
+            f'  </div>\n'
+            f'  <button class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">Continue</button>\n'
             f'</div>'
         )
         json_empty = json.dumps({
@@ -1170,30 +1466,68 @@ def synthesize_vlm_ast(
     """
     Transforms a Multimodal Vision VLM AST into production-standard React 19 JSX and Tailwind markup.
     Guarantees:
-      - Inputs render with separate <label>, real type="email" / type="password".
+      - BrandHeader / HeroImage render as sleek Brand Emblems or Gradient Hero visuals.
+      - Headings render with crisp text-2xl typography and optional muted subtitles.
+      - Inputs always render with explicit <label>, real type="email"/"password", and cyan focus rings.
       - Checkbox rows render with flex container: <div className="flex items-center justify-between py-1">.
-      - Buttons render with real recognized text labels (e.g. "SIGN IN").
+      - Buttons render with gradient CTA styling and real recognized text labels (e.g. "SIGN IN").
+      - Footer links render centered with highlighted CTA action.
     """
     components = ast_data.get("components", []) if isinstance(ast_data, dict) else []
     if not components:
         return synthesize_layout_code([], project_name=project_name)
+
+    page_intent = (ast_data.get("page_intent") or "").lower() if isinstance(ast_data, dict) else ""
+    has_auth_logo = any(
+        "brand" in (c.get("type") or "").lower() or (c.get("context") or "").lower() == "auth_logo"
+        for c in components
+    )
 
     comp_name = "".join(c for c in project_name.title() if c.isalnum()) or "SynthesizedWireframe"
     jsx_lines = []
     tw_lines = []
     pad = "      "
     child_pad = "        "
+    input_count = 0
+
+    def _append_block(markup_jsx: str, markup_tw: str, indent_jsx: str = pad, indent_tw: str = "  "):
+        for m_line in markup_jsx.split("\n"):
+            jsx_lines.append(f"{indent_jsx}{m_line}")
+        for m_line in markup_tw.split("\n"):
+            tw_lines.append(f"{indent_tw}{m_line}")
 
     for comp in components:
         c_type = (comp.get("type") or "textbox").lower()
 
+        # 0. BrandHeader / HeroImage / Image
+        if any(k in c_type for k in ["brand", "hero", "img", "image", "photo"]):
+            _append_block(
+                _render_brand_or_hero_image(
+                    attr="className",
+                    context=comp.get("context"),
+                    caption=comp.get("caption") or comp.get("text"),
+                    brand_name=comp.get("brand_name"),
+                    c_type=c_type,
+                ),
+                _render_brand_or_hero_image(
+                    attr="class",
+                    context=comp.get("context"),
+                    caption=comp.get("caption") or comp.get("text"),
+                    brand_name=comp.get("brand_name"),
+                    c_type=c_type,
+                ),
+            )
+
         # 1. Heading
-        if "head" in c_type or "title" in c_type:
+        elif "head" in c_type or "title" in c_type:
             text = comp.get("text") or project_name
             level = comp.get("level", 1)
             tag = "h1" if level == 1 else "h2"
-            jsx_lines.append(f'{pad}<{tag} className="text-lg font-bold tracking-tight text-white">{text}</{tag}>')
-            tw_lines.append(f'  <{tag} class="text-lg font-bold tracking-tight text-white">{text}</{tag}>')
+            subtitle = _infer_heading_subtitle(text, explicit_subtitle=comp.get("subtitle"), page_intent=page_intent)
+            _append_block(
+                _render_heading_markup("className", text, subtitle=subtitle, tag=tag, centered=has_auth_logo),
+                _render_heading_markup("class", text, subtitle=subtitle, tag=tag, centered=has_auth_logo),
+            )
 
         # 2. Row Cluster (side-by-side elements)
         elif c_type in ["row", "row_cluster"] or comp.get("elements"):
@@ -1205,39 +1539,40 @@ def synthesize_vlm_ast(
                 jsx_lines.append(f'{pad}<div className="flex items-center justify-end gap-3 w-full pt-2">')
                 tw_lines.append(f'  <div class="flex items-center justify-end gap-3 w-full pt-2">')
                 for b_idx, child in enumerate(children):
-                    btn_text = child.get("text", "Button")
+                    btn_text = child.get("text") or "Continue"
                     is_sec = (child.get("variant") == "secondary") or (b_idx < len(children) - 1)
-                    if is_sec:
-                        jsx_lines.append(f'{child_pad}<button className="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">{btn_text}</button>')
-                        tw_lines.append(f'    <button class="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">{btn_text}</button>')
-                    else:
-                        jsx_lines.append(f'{child_pad}<button className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{btn_text}</button>')
-                        tw_lines.append(f'    <button class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{btn_text}</button>')
+                    variant = "secondary" if is_sec else "primary"
+                    _append_block(
+                        _render_button_markup("className", btn_text, variant=variant, full_width=False),
+                        _render_button_markup("class", btn_text, variant=variant, full_width=False),
+                        indent_jsx=child_pad,
+                        indent_tw="    ",
+                    )
                 jsx_lines.append(f'{pad}</div>')
                 tw_lines.append(f'  </div>')
 
             elif has_checkbox:
-                # Production Checkbox flex container
                 jsx_lines.append(f'{pad}<div className="flex items-center justify-between py-1">')
                 tw_lines.append(f'  <div class="flex items-center justify-between py-1">')
                 for child in children:
                     ch_type = (child.get("type") or "").lower()
                     if "check" in ch_type:
                         label = child.get("label") or child.get("text") or "Remember me"
-                        jsx_lines.append(f'{child_pad}<label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">')
-                        jsx_lines.append(f'{child_pad}  <input type="checkbox" className="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />')
-                        jsx_lines.append(f'{child_pad}  <span>{label}</span>')
-                        jsx_lines.append(f'{child_pad}</label>')
-
-                        tw_lines.append(f'    <label class="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">')
-                        tw_lines.append(f'      <input type="checkbox" class="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />')
-                        tw_lines.append(f'      <span>{label}</span>')
-                        tw_lines.append(f'    </label>')
+                        _append_block(
+                            _render_checkbox_markup("className", label, checked=bool(child.get("checked"))),
+                            _render_checkbox_markup("class", label, checked=bool(child.get("checked"))),
+                            indent_jsx=child_pad,
+                            indent_tw="    ",
+                        )
                     elif "link" in ch_type or "anchor" in ch_type:
-                        l_text = child.get("text", "Forgot Password?")
-                        href = child.get("href", "#forgot")
-                        jsx_lines.append(f'{child_pad}<a href="{href}" className="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">{l_text} &rarr;</a>')
-                        tw_lines.append(f'    <a href="{href}" class="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">{l_text} &rarr;</a>')
+                        l_text = child.get("text") or "Forgot Password?"
+                        href = child.get("href") or "#forgot"
+                        _append_block(
+                            _render_link_markup("className", l_text, href=href),
+                            _render_link_markup("class", l_text, href=href),
+                            indent_jsx=child_pad,
+                            indent_tw="    ",
+                        )
                     else:
                         txt = child.get("text") or child.get("label") or "Field"
                         jsx_lines.append(f'{child_pad}<span className="text-xs text-zinc-300">{txt}</span>')
@@ -1246,86 +1581,89 @@ def synthesize_vlm_ast(
                 tw_lines.append(f'  </div>')
 
             else:
-                # Responsive flex row (e.g. side-by-side inputs)
                 jsx_lines.append(f'{pad}<div className="flex flex-col sm:flex-row items-center gap-4 w-full">')
                 tw_lines.append(f'  <div class="flex flex-col sm:flex-row items-center gap-4 w-full">')
                 for child in children:
-                    label = child.get("label")
-                    placeholder = child.get("placeholder") or child.get("text") or (f"Enter {label.lower()}..." if label else "Enter text...")
-                    in_type = _infer_input_type(child.get("input_type") or child.get("type"), placeholder, label)
-
-                    if label:
-                        jsx_lines.append(f'{child_pad}<div className="flex-1 w-full space-y-1.5">')
-                        jsx_lines.append(f'{child_pad}  <label className="block text-xs font-medium text-zinc-300">{label}</label>')
-                        jsx_lines.append(f'{child_pad}  <input type="{in_type}" placeholder="{placeholder}" className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                        jsx_lines.append(f'{child_pad}</div>')
-
-                        tw_lines.append(f'    <div class="flex-1 w-full space-y-1.5">')
-                        tw_lines.append(f'      <label class="block text-xs font-medium text-zinc-300">{label}</label>')
-                        tw_lines.append(f'      <input type="{in_type}" placeholder="{placeholder}" class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                        tw_lines.append(f'    </div>')
-                    else:
-                        jsx_lines.append(f'{child_pad}<input type="{in_type}" placeholder="{placeholder}" className="flex-1 w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                        tw_lines.append(f'    <input type="{in_type}" placeholder="{placeholder}" class="flex-1 w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
+                    input_count += 1
+                    label_text, in_type, placeholder = _resolve_input_fields(
+                        raw_label=child.get("label"),
+                        raw_text=child.get("text"),
+                        raw_placeholder=child.get("placeholder"),
+                        explicit_type=child.get("input_type") or child.get("type"),
+                        count=input_count,
+                    )
+                    _append_block(
+                        _render_textbox_markup("className", label_text, in_type, placeholder, in_row=True),
+                        _render_textbox_markup("class", label_text, in_type, placeholder, in_row=True),
+                        indent_jsx=child_pad,
+                        indent_tw="    ",
+                    )
                 jsx_lines.append(f'{pad}</div>')
                 tw_lines.append(f'  </div>')
 
-        # 3. Text Input (with separate label and explicit input_type)
+        # 3. Text Input (always renders explicit <label> above <input>)
         elif "input" in c_type or "text" in c_type:
-            label = comp.get("label")
-            placeholder = comp.get("placeholder") or comp.get("text") or (f"Enter {label.lower()}..." if label else "Enter text...")
-            in_type = _infer_input_type(comp.get("input_type") or comp.get("type"), placeholder, label)
-
-            if label:
-                jsx_lines.append(f'{pad}<div className="space-y-1.5 w-full">')
-                jsx_lines.append(f'{pad}  <label className="block text-xs font-medium text-zinc-300">{label}</label>')
-                jsx_lines.append(f'{pad}  <input type="{in_type}" placeholder="{placeholder}" className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                jsx_lines.append(f'{pad}</div>')
-
-                tw_lines.append(f'  <div class="space-y-1.5 w-full">')
-                tw_lines.append(f'    <label class="block text-xs font-medium text-zinc-300">{label}</label>')
-                tw_lines.append(f'    <input type="{in_type}" placeholder="{placeholder}" class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                tw_lines.append(f'  </div>')
-            else:
-                jsx_lines.append(f'{pad}<input type="{in_type}" placeholder="{placeholder}" className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
-                tw_lines.append(f'  <input type="{in_type}" placeholder="{placeholder}" class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />')
+            input_count += 1
+            label_text, in_type, placeholder = _resolve_input_fields(
+                raw_label=comp.get("label"),
+                raw_text=comp.get("text"),
+                raw_placeholder=comp.get("placeholder"),
+                explicit_type=comp.get("input_type") or comp.get("type"),
+                count=input_count,
+            )
+            _append_block(
+                _render_textbox_markup("className", label_text, in_type, placeholder, in_row=False),
+                _render_textbox_markup("class", label_text, in_type, placeholder, in_row=False),
+            )
 
         # 4. Button (real recognized text)
         elif "button" in c_type or "btn" in c_type or "submit" in c_type:
-            btn_text = comp.get("text") or "Submit"
+            btn_text = comp.get("text") or "Continue"
             variant = comp.get("variant", "primary")
-            if variant == "secondary":
-                jsx_lines.append(f'{pad}<button className="w-full px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">{btn_text}</button>')
-                tw_lines.append(f'  <button class="w-full px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">{btn_text}</button>')
-            else:
-                jsx_lines.append(f'{pad}<button className="w-full px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{btn_text}</button>')
-                tw_lines.append(f'  <button class="w-full px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">{btn_text}</button>')
+            _append_block(
+                _render_button_markup("className", btn_text, variant=variant, full_width=True),
+                _render_button_markup("class", btn_text, variant=variant, full_width=True),
+            )
 
-        # 5. CheckBox (standalone)
+        # 5. Footer Link
+        elif "footer" in c_type or _is_footer_prompt_text(comp.get("text")):
+            _append_block(
+                _render_footer_link_markup(
+                    attr="className",
+                    text=comp.get("text") or "Don't have an account?",
+                    highlight_text=comp.get("highlight_text"),
+                    href=comp.get("href") or "#signup",
+                ),
+                _render_footer_link_markup(
+                    attr="class",
+                    text=comp.get("text") or "Don't have an account?",
+                    highlight_text=comp.get("highlight_text"),
+                    href=comp.get("href") or "#signup",
+                ),
+            )
+
+        # 6. CheckBox (standalone)
         elif "check" in c_type:
             label = comp.get("label") or comp.get("text") or "Remember me"
-            jsx_lines.append(f'{pad}<label className="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">')
-            jsx_lines.append(f'{pad}  <input type="checkbox" className="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />')
-            jsx_lines.append(f'{pad}  <span>{label}</span>')
-            jsx_lines.append(f'{pad}</label>')
+            _append_block(
+                _render_checkbox_markup("className", label, checked=bool(comp.get("checked"))),
+                _render_checkbox_markup("class", label, checked=bool(comp.get("checked"))),
+            )
 
-            tw_lines.append(f'  <label class="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">')
-            tw_lines.append(f'    <input type="checkbox" class="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />')
-            tw_lines.append(f'    <span>{label}</span>')
-            tw_lines.append(f'  </label>')
-
-        # 6. Link (standalone)
+        # 7. Link (standalone)
         elif "link" in c_type or "anchor" in c_type:
-            l_text = comp.get("text", "Learn More")
-            href = comp.get("href", "#details")
-            jsx_lines.append(f'{pad}<a href="{href}" className="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">{l_text} &rarr;</a>')
-            tw_lines.append(f'  <a href="{href}" class="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">{l_text} &rarr;</a>')
+            l_text = comp.get("text") or "Learn More"
+            href = comp.get("href") or "#details"
+            _append_block(
+                _render_link_markup("className", l_text, href=href),
+                _render_link_markup("class", l_text, href=href),
+            )
 
-        # 7. Fallback / Paragraph
+        # 8. Fallback / Paragraph
         else:
-            p_text = comp.get("text") or comp.get("label") or "Content block"
-            jsx_lines.append(f'{pad}<p className="text-xs text-zinc-400 leading-relaxed">{p_text}</p>')
-            tw_lines.append(f'  <p class="text-xs text-zinc-400 leading-relaxed">{p_text}</p>')
+            p_text = _clean_ocr_text_value(comp.get("text") or comp.get("label")) or "Manage your workspace settings and preferences."
+            jsx_lines.append(f'{pad}<p className="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
+            tw_lines.append(f'  <p class="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
 
     jsx_body = "\n".join(jsx_lines)
     tw_body = "\n".join(tw_lines)

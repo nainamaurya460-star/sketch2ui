@@ -7,6 +7,7 @@ import json
 import logging
 from typing import List, Dict, Any, Optional
 import httpx
+from app.core.config import get_gemini_api_key, GEMINI_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -105,13 +106,9 @@ class MultimodalVisionService:
 
     @property
     def api_key(self) -> Optional[str]:
-        if self._explicit_api_key:
+        if self._explicit_api_key is not None:
             return self._explicit_api_key
-        return (
-            os.getenv("GEMINI_API_KEY")
-            or os.getenv("VISION_LLM_API_KEY")
-            or os.getenv("MULTIMODAL_API_KEY")
-        )
+        return get_gemini_api_key()
 
     @api_key.setter
     def api_key(self, value: Optional[str]):
@@ -131,7 +128,12 @@ class MultimodalVisionService:
 
     def is_available(self) -> bool:
         """Returns True if an API key is configured."""
-        return bool(self.api_key and str(self.api_key).strip())
+        key = self.api_key
+        if key and str(key).strip():
+            logger.info("[INFO] Multimodal Vision Engine Active (Gemini 2.5 Flash)")
+            return True
+        logger.warning("[WARNING] No Gemini API Key found. Falling back to local YOLO+OCR")
+        return False
 
     def _detect_mime_type(self, image_bytes: bytes) -> str:
         """Determines image MIME type from magic headers."""
@@ -232,7 +234,7 @@ class MultimodalVisionService:
 
     def _parse_and_validate_ast(self, raw_text: str) -> Dict[str, Any]:
         """Cleans potential markdown fences and verifies AST schema compliance."""
-        text = raw_text.strip()
+        text = (raw_text or "").strip()
         if text.startswith("```"):
             lines = text.splitlines()
             if lines[0].startswith("```"):
@@ -241,7 +243,19 @@ class MultimodalVisionService:
                 lines = lines[:-1]
             text = "\n".join(lines).strip()
 
-        parsed = json.loads(text)
+        # Fallback extraction if text contains surrounding explanation or markdown
+        if not text.startswith("{"):
+            brace_start = text.find("{")
+            brace_end = text.rfind("}")
+            if brace_start != -1 and brace_end != -1 and brace_end > brace_start:
+                text = text[brace_start:brace_end + 1]
+
+        try:
+            parsed = json.loads(text)
+        except Exception as err:
+            logger.warning(f"Failed to parse VLM AST JSON: {err}. Raw response preview: {text[:200]}")
+            raise ValueError(f"Malformed VLM JSON response: {err}") from err
+
         if not isinstance(parsed, dict):
             raise ValueError(f"Expected JSON object AST, got: {type(parsed)}")
 
@@ -337,6 +351,8 @@ class MultimodalVisionService:
                 elements.append(el_dict)
                 current_y += el_h + 16
 
+        # Strictly sort elements by top-to-bottom bounding box position: [ymin, xmin, ymax, xmax]
+        elements.sort(key=lambda elem: (elem['box'][0], elem['box'][1]))
         return elements
 
     def _map_canonical_name(self, comp_type: str) -> str:

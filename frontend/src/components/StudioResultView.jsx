@@ -415,6 +415,25 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                 <span>Draft</span>
               </span>
             )}
+
+            {/* Vision Engine Diagnostics Badge */}
+            {data?.engine_used === 'multimodal_vision' ? (
+              <span 
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-mono shadow-[0_0_10px_rgba(16,185,129,0.15)]"
+                title="Multimodal Vision Engine Active (Gemini 2.5 Flash)"
+              >
+                <Sparkles className="w-3 h-3 text-emerald-400 animate-pulse" />
+                <span>Gemini Vision Active</span>
+              </span>
+            ) : (
+              <span 
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-mono"
+                title={data?.fallback_reason ? `Fallback Reason: ${data.fallback_reason}` : "Running local YOLOv8 + EasyOCR pipeline"}
+              >
+                <Cpu className="w-3 h-3 text-amber-400" />
+                <span>Local CV Fallback</span>
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">

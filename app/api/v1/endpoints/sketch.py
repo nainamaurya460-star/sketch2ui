@@ -1,30 +1,30 @@
 import logging
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Union
 import cv2
 import numpy as np
-from fastapi import APIRouter, UploadFile, File, HTTPException, Request
+from fastapi import APIRouter, UploadFile, File, HTTPException, Request, Query, status
 from fastapi.responses import StreamingResponse
 
 from app.core.limiter import limiter
-from app.services.file_service import read_uploaded_file
-from app.services.cv_engine import preprocess_sketch
-from app.services.camera_services import detect_paper_and_warp
-from app.services.yolo_service import get_yolo_classifier
-from app.services.heuristic_service import (
-    synthesize_layout_code,
-    apply_semantic_reclassification,
-    synthesize_vlm_ast
+from app.services.file_service import (
+    validate_and_sanitize_upload,
+    read_uploaded_file,
+    clean_error_response
 )
-from app.services.ocr_service import get_ocr_service
-from app.services.multimodal_service import get_multimodal_service
+from app.services.cv_engine import preprocess_sketch
 from app.services.export_service import generate_project_zip, sanitize_project_name
-from app.schemas.sketch import SketchPredictResponse, ExportZipRequest
+from app.services.job_service import get_job_queue, run_vision_pipeline
+from app.schemas.sketch import (
+    SketchPredictResponse,
+    ExportZipRequest,
+    JobCreateResponse,
+    JobStatusResponse
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/sketch", tags=["Sketch Engine"])
-
 
 ALLOWED_MIME_TYPES = {
     "image/png",
@@ -36,141 +36,108 @@ ALLOWED_MIME_TYPES = {
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
-@router.post("/predict", response_model=SketchPredictResponse)
+@router.post(
+    "/predict",
+    response_model=Union[SketchPredictResponse, JobCreateResponse],
+    status_code=status.HTTP_200_OK
+)
 @limiter.limit("20/minute")
-async def predict_sketch(request: Request, file: UploadFile = File(...)):
-
+async def predict_sketch(
+    request: Request,
+    file: UploadFile = File(...),
+    is_async: bool = Query(False, alias="async")
+):
     """
     End-to-End Prediction Endpoint:
-      1. Validates image MIME-type & safe OpenCV BGR decoding.
-      2. Step A: Perspective warp detection via camera_services.
-      3. Step B: YOLOv8 component inference (app/models/best.pt).
-      4. Step C: Spatial hierarchy sorting, container grouping & React + Tailwind code synthesis.
+      1. Validates upload size (8MB max), binary magic bytes, and Pillow decompression bombs.
+      2. If ?async=true: returns an asynchronous job ID for polling.
+      3. If ?async=false (default): executes synchronous inference and returns production code.
     """
-    # 1. Validate image mime-type and extension
     content_type = (file.content_type or "").lower()
     ext = Path(file.filename or "").suffix.lower()
 
     if content_type not in ALLOWED_MIME_TYPES and ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported file format ({content_type or ext}). Please upload a PNG, JPEG, or WEBP image."
         )
 
-    # Read bytes safely
     try:
         contents = await file.read()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to read uploaded file: {str(e)}")
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to read uploaded file: {str(exc)}")
 
-    if not contents or len(contents) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    # Enforce buffer overflow, magic byte, and decompression bomb guardrails
+    safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
 
-    # Convert file bytes to OpenCV BGR numpy array safely
-    nparr = np.frombuffer(contents, np.uint8)
-    image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    # Branch 1: Asynchronous Job Enqueue
+    if is_async:
+        job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename)
+        return JobCreateResponse(
+            job_id=job["job_id"],
+            status=job["status"],
+            message="Job queued for asynchronous processing"
+        )
 
-    if image is None:
-        raise HTTPException(status_code=400, detail="Invalid or corrupted image file format.")
-
-    # Determine project name from filename
-    project_name = "Synthesized Wireframe"
-    if file.filename:
-        stem = Path(file.filename).stem
-        if stem and stem.lower() not in ["image", "untitled", "file", "blob", "sketch", "captured_frame"]:
-            clean_name = stem.replace("_", " ").replace("-", " ").strip().title()
-            if clean_name:
-                project_name = clean_name
-
-    # Phase 2: Hybrid Multimodal Vision Reasoning Engine (Gemini 2.5 Flash / Claude)
-    multimodal_service = get_multimodal_service()
-    if multimodal_service.is_available():
-        try:
-            logger.info("Multimodal Vision API detected. Analyzing sketch with VLM...")
-            ast_data = multimodal_service.analyze_sketch(contents)
-            generated_code = synthesize_vlm_ast(ast_data, project_name=project_name)
-            response_elements = multimodal_service.ast_to_detected_elements(ast_data)
-            return {
-                "status": "success",
-                "project_name": project_name,
-                "elements_count": len(response_elements),
-                "detected_elements": response_elements,
-                "generated_code": generated_code,
-                "engine_used": "multimodal_vision"
-            }
-        except Exception as e:
-            logger.warning(
-                f"Multimodal vision inference failed: {e}. Gracefully falling back to local YOLO + OCR pipeline."
-            )
-
-    # Local YOLOv8 + Spatial OCR Engine Fallback
-    # Step A (Perspective Warp): Pass to detect_paper_and_warp(image)
-    active_image = image
+    # Branch 2: Instant Synchronous Return
     try:
-        warped_crop, paper_found = detect_paper_and_warp(image)
-        if paper_found and warped_crop is not None and warped_crop.size > 0:
-            # Check minimum viable dimensions for warped crop
-            if warped_crop.shape[0] >= 30 and warped_crop.shape[1] >= 30:
-                active_image = warped_crop
-    except Exception:
-        # Fallback safely to raw image on warp error
-        active_image = image
+        result = run_vision_pipeline(file_bytes=safe_bytes, filename=safe_filename)
+        return result
+    except Exception as exc:
+        raise clean_error_response(exc, context="Sketch vision pipeline")
 
-    # Step B (YOLOv8 Detection): Run inference using YOLO('app/models/best.pt')
-    classifier = get_yolo_classifier()
-    detected_elements = classifier.predict_image(active_image, confidence_threshold=0.18, iou=0.45)
 
-    # If warp cropped out elements or yielded zero, try the raw image
-    if len(detected_elements) == 0 and active_image is not image:
-        raw_detections = classifier.predict_image(image, confidence_threshold=0.18, iou=0.45)
-        if len(raw_detections) > 0:
-            detected_elements = raw_detections
+@router.post(
+    "/predict-async",
+    response_model=JobCreateResponse,
+    status_code=status.HTTP_202_ACCEPTED
+)
+@limiter.limit("20/minute")
+async def predict_sketch_async(request: Request, file: UploadFile = File(...)):
+    """
+    Dedicated Asynchronous Inference Dispatcher:
+      Validates upload safety guardrails and returns a tracking job ID.
+    """
+    content_type = (file.content_type or "").lower()
+    ext = Path(file.filename or "").suffix.lower()
 
-    # Try lower threshold if still zero detections
-    if len(detected_elements) == 0:
-        detected_elements = classifier.predict_image(active_image, confidence_threshold=0.12, iou=0.45)
+    if content_type not in ALLOWED_MIME_TYPES and ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported file format ({content_type or ext}). Please upload a PNG, JPEG, or WEBP image."
+        )
 
-    # Step C: Handwritten Text OCR Pipeline (Sprint 2)
-    ocr_service = get_ocr_service()
-    if not any(el.get("_ocr_done") for el in detected_elements):
-        detected_elements = ocr_service.batch_extract_component_texts(active_image, detected_elements)
+    try:
+        contents = await file.read()
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to read uploaded file: {str(exc)}")
 
-    # Heuristic Semantic Re-Classification Pass (corrects false Button predictions to TextBox/Heading)
-    detected_elements = apply_semantic_reclassification(detected_elements, active_image)
+    safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
+    job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename)
 
-    # Step D: Spatial Hierarchy & Layout-to-Code Generator
-    generated_code = synthesize_layout_code(detected_elements, project_name=project_name)
+    return JobCreateResponse(
+        job_id=job["job_id"],
+        status=job["status"],
+        message="Job accepted for asynchronous inference"
+    )
 
-    # Format detected elements for response contract:
-    # { "name": <str>, "conf": "<int>%", "box": [ymin, xmin, ymax, xmax] }
-    response_elements = []
-    for item in detected_elements:
-        c_name = item.get("class_name") or item["name"]
-        el_dict = {
-            "name": c_name,
-            "class_name": c_name,
-            "conf": item["conf"],
-            "box": item["box"],
-            "color": item.get("color", "bg-cyan-500")
-        }
-        if item.get("text"):
-            el_dict["text"] = item["text"]
-        if item.get("label_above"):
-            el_dict["label_above"] = item["label_above"]
-        if item.get("placeholder"):
-            el_dict["placeholder"] = item["placeholder"]
-        if item.get("variant"):
-            el_dict["variant"] = item["variant"]
-        response_elements.append(el_dict)
 
-    return {
-        "status": "success",
-        "project_name": project_name,
-        "elements_count": len(response_elements),
-        "detected_elements": response_elements,
-        "generated_code": generated_code,
-        "engine_used": "local_cv_fallback"
-    }
+@router.get(
+    "/jobs/{job_id}",
+    response_model=JobStatusResponse,
+    status_code=status.HTTP_200_OK
+)
+def get_job_status(job_id: str):
+    """
+    Polls status, execution progress, telemetry, and final result of an inference job.
+    """
+    job = get_job_queue().get_job(job_id)
+    if not job:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Job '{job_id}' not found"
+        )
+    return job
 
 
 @router.post("/process")

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import ProcessingScreen from "./ProcessingScreen";
 import StudioResultView from "./StudioResultView";
 import CameraCaptureModal from "./CameraCaptureModal";
-import { predictSketch } from "../services/api";
+import { predictSketch, predictSketchAsync, pollJobUntilComplete } from "../services/api";
 import { saveProject, fileToDataUrl } from "../services/storage";
 
 import {
@@ -45,6 +45,9 @@ export default function StudioWorkspace({
   const [errorMessage, setErrorMessage] = useState("");
   const [lastUploadedFile, setLastUploadedFile] = useState(null);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
+  const [processingStep, setProcessingStep] = useState("Normalizing sketch...");
+  const [processingProgress, setProcessingProgress] = useState(15);
+  const [activeJob, setActiveJob] = useState(null);
 
   const fileInputRef = useRef(null);
 
@@ -170,10 +173,31 @@ export default function LoginPage() {
 
     // Transition to processing animation screen
     setWorkflowState("processing");
+    setProcessingStep("Normalizing sketch & validating safety guardrails...");
+    setProcessingProgress(15);
+    setActiveJob(null);
 
     try {
-      // Backend API call to real FastAPI endpoint
-      const data = await predictSketch(file);
+      let data;
+      try {
+        // Step 1: Dispatch asynchronous inference job
+        const jobInfo = await predictSketchAsync(file);
+        setActiveJob(jobInfo);
+
+        // Step 2: Poll /jobs/{job_id} every 800ms
+        data = await pollJobUntilComplete(
+          jobInfo.job_id,
+          (job) => {
+            setActiveJob(job);
+            if (job.step) setProcessingStep(job.step);
+            if (typeof job.progress === "number") setProcessingProgress(job.progress);
+          },
+          800
+        );
+      } catch (asyncErr) {
+        console.warn("Async job execution notice, falling back to direct predict:", asyncErr.message);
+        data = await predictSketch(file);
+      }
 
       if (data && typeof data === "object" && data.status === "success") {
         // Generate persistent compressed thumbnail dataURL
@@ -273,6 +297,9 @@ export default function LoginPage() {
     return (
       <ProcessingScreen
         onComplete={() => setWorkflowState("result")}
+        activeStep={processingStep}
+        progress={processingProgress}
+        jobData={activeJob}
       />
     );
   }

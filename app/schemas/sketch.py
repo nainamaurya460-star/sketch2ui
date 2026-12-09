@@ -50,6 +50,7 @@ class SketchPredictResponse(BaseModel):
     detected_elements: List[DetectedElement]
     generated_code: GeneratedCode
     engine_used: Optional[str] = "local_cv_fallback"
+    fallback_reason: Optional[str] = None
 
     model_config = {
         "populate_by_name": True
@@ -58,3 +59,22 @@ class SketchPredictResponse(BaseModel):
 class ExportZipRequest(BaseModel):
     project_name: Optional[str] = "Synthesized Wireframe"
     jsx_code: str
+
+
+class JobCreateResponse(BaseModel):
+    job_id: str
+    status: str = "queued"
+    message: Optional[str] = "Job queued for processing"
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    status: str
+    progress: int = 0
+    step: Optional[str] = ""
+    estimated_remaining_seconds: Optional[float] = 0.0
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    result: Optional[SketchPredictResponse] = None
+    error: Optional[str] = None
+    error_id: Optional[str] = None

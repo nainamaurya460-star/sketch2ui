@@ -68,8 +68,12 @@ export function toApiProjectPayload(project) {
   };
 }
 
+/* =========================================================================
+   SKETCH INFERENCE API SERVICES (SYNCHRONOUS & ASYNCHRONOUS)
+   ========================================================================= */
+
 /**
- * Predicts UI components from an uploaded sketch file.
+ * Predicts UI components from an uploaded sketch file synchronously.
  * Hits real FastAPI endpoint: POST ${API_BASE_URL}/api/v1/sketch/predict
  */
 export async function predictSketch(file) {
@@ -108,6 +112,95 @@ export async function predictSketch(file) {
   }
 
   return await response.json();
+}
+
+/**
+ * Dispatches an asynchronous inference job to the backend.
+ * Hits POST ${API_BASE_URL}/api/v1/sketch/predict-async
+ */
+export async function predictSketchAsync(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1/sketch/predict-async`, {
+      method: 'POST',
+      headers: {
+        ...getAuthHeaders(),
+      },
+      body: formData,
+    });
+  } catch {
+    throw new Error(`Cannot connect to AI inference engine (${API_BASE_URL}). Please verify that the FastAPI backend server is running.`);
+  }
+
+  if (!response.ok) {
+    let errorDetail = `HTTP ${response.status} ${response.statusText}`;
+    try {
+      const errJson = await response.json();
+      if (errJson && errJson.detail) errorDetail = errJson.detail;
+    } catch {
+      // Fallback
+    }
+    throw new Error(errorDetail);
+  }
+
+  return await response.json();
+}
+
+/**
+ * Fetches status and progress telemetry for an async inference job.
+ * Hits GET ${API_BASE_URL}/api/v1/sketch/jobs/${jobId}
+ */
+export async function fetchJobStatus(jobId) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1/sketch/jobs/${jobId}`, {
+      headers: {
+        ...getAuthHeaders(),
+      },
+    });
+  } catch {
+    throw new Error(`Failed to check job status. Check backend connection.`);
+  }
+
+  if (!response.ok) {
+    let errorDetail = `Failed to get job status (HTTP ${response.status})`;
+    try {
+      const errJson = await response.json();
+      if (errJson && errJson.detail) errorDetail = errJson.detail;
+    } catch {
+      // Fallback
+    }
+    throw new Error(errorDetail);
+  }
+
+  return await response.json();
+}
+
+/**
+ * Polls job status every intervalMs (default 800ms) until completion or failure.
+ */
+export async function pollJobUntilComplete(jobId, onProgress = null, intervalMs = 800, maxAttempts = 60) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const job = await fetchJobStatus(jobId);
+    if (onProgress && typeof onProgress === 'function') {
+      onProgress(job);
+    }
+
+    if (job.status === 'completed') {
+      return job.result;
+    }
+
+    if (job.status === 'failed') {
+      throw new Error(job.error || 'Async sketch inference failed.');
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+
+  throw new Error('Inference job timed out after 48 seconds.');
 }
 
 /**

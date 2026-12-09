@@ -435,7 +435,8 @@ STANDALONE_TITLE_KEYWORDS = [
 
 def apply_semantic_reclassification(
     elements: List[Dict[str, Any]],
-    image: Optional[np.ndarray] = None
+    image: Optional[np.ndarray] = None,
+    sort_reading_order: bool = False
 ) -> List[Dict[str, Any]]:
     """
     Task 2: Geometric & Contextual Guardrails Engine
@@ -459,32 +460,19 @@ def apply_semantic_reclassification(
            reclassify as TextBox.
          - If height > 75px and width > 120px without action text:
            reclassify as container.
+    3. Micro-Checkbox & Noise Suppression:
+       - Set minimum area threshold for CheckBox detection (width >= 15px, height >= 15px, aspect ratio between 0.75 and 1.3).
+       - Any pencil noise or shading smaller than 15x15 is discarded, not classified as CheckBox or RadioButton.
     """
     if not elements:
         return []
 
-    # Find sketch vertical bounds to know what is at the top of the canvas
-    all_y1 = []
-    for el in elements:
-        if "y1" in el:
-            all_y1.append(el["y1"])
-        elif "box" in el and len(el["box"]) == 4:
-            all_y1.append(int(el["box"][0]))
-    min_y = min(all_y1) if all_y1 else 0
-    max_y = max(all_y1) if all_y1 else 500
-    y_range = max(1, max_y - min_y)
-
+    # 1. Normalize dimensions and coordinates, and filter micro noise
+    valid_elements = []
     for elem in elements:
         name = elem.get("class_name") or elem.get("name") or elem.get("label", "")
         name_lower = name.lower()
-        raw_text = (elem.get("text") or "").strip()
-        text_lower = raw_text.lower()
-        label_above = (elem.get("label_above") or "").strip()
-        label_lower = label_above.lower()
-        conf_val = elem.get("confidence") or elem.get("conf") or 0.5
-        conf_score = _parse_confidence(conf_val)
 
-        # Extract dimensions
         w = elem.get("w", 0)
         h = elem.get("h", 0)
         y1 = elem.get("y1", 0)
@@ -506,9 +494,58 @@ def apply_semantic_reclassification(
         elif "x1" in elem and "y1" in elem:
             y1 = elem["y1"]
             x1 = elem["x1"]
-            w = elem.get("w", elem.get("x2", x1) - x1)
-            h = elem.get("h", elem.get("y2", y1) - y1)
+            x2 = elem.get("x2", x1 + elem.get("w", elem.get("width", 100)))
+            y2 = elem.get("y2", y1 + elem.get("h", elem.get("height", 40)))
+            w = max(1, x2 - x1)
+            h = max(1, y2 - y1)
+            elem["x1"] = x1
+            elem["y1"] = y1
+            elem["x2"] = x2
+            elem["y2"] = y2
+            elem["w"] = w
+            elem["h"] = h
 
+        # Ensure box is in [ymin, xmin, ymax, xmax] contract
+        if "box" not in elem or not isinstance(elem["box"], (list, tuple)) or len(elem["box"]) != 4:
+            elem["box"] = [y1, x1, y1 + h, x1 + w]
+
+        aspect_ratio = float(w) / float(h) if h > 0 else 0.0
+
+        # Suppress micro-checkbox hallucination and pencil noise:
+        is_check_or_radio = name_lower in ["checkbox", "check_box", "radiobutton", "radio_button", "radio"]
+        if is_check_or_radio and (w < 15 or h < 15):
+            continue
+
+        if name_lower in ["checkbox", "check_box"]:
+            if not (0.75 <= aspect_ratio <= 1.3):
+                continue
+
+        valid_elements.append(elem)
+
+    elements = valid_elements
+    if not elements:
+        return []
+
+    # Find sketch vertical bounds to know what is at the top of the canvas
+    all_y1 = [int(el["box"][0]) for el in elements]
+    min_y = min(all_y1) if all_y1 else 0
+    max_y = max(all_y1) if all_y1 else 500
+    y_range = max(1, max_y - min_y)
+
+    for elem in elements:
+        name = elem.get("class_name") or elem.get("name") or elem.get("label", "")
+        name_lower = name.lower()
+        raw_text = (elem.get("text") or "").strip()
+        text_lower = raw_text.lower()
+        label_above = (elem.get("label_above") or "").strip()
+        label_lower = label_above.lower()
+        conf_val = elem.get("confidence") or elem.get("conf") or 0.5
+        conf_score = _parse_confidence(conf_val)
+
+        w = elem.get("w", 0)
+        h = elem.get("h", 0)
+        y1 = elem.get("y1", 0)
+        x1 = elem.get("x1", 0)
         aspect_ratio = float(w) / float(h) if h > 0 else 0.0
 
         # --- Rule 0: Link / Anchor Preservation ---
@@ -606,6 +643,9 @@ def apply_semantic_reclassification(
         if not elem.get("class_name"):
             elem["class_name"] = elem.get("name") or elem.get("label", "TextBox")
 
+    if sort_reading_order:
+        elements.sort(key=lambda elem: (elem['box'][0], elem['box'][1]))
+
     return elements
 
 
@@ -615,8 +655,9 @@ def build_spatial_hierarchy(elements: List[Dict[str, Any]]) -> List[Dict[str, An
     2. NMS Sanitizer: Prunes nested duplicate bounding boxes before clustering.
     3. Spatial Sort: Sorts components primarily by vertical coordinate (y1), then horizontal (x1).
     4. Container Grouping: Groups child elements that lie inside card/container bounding boxes.
+       Prevents top headings from being pushed to the bottom.
     """
-    elements = apply_semantic_reclassification(elements)
+    elements = apply_semantic_reclassification(elements, sort_reading_order=True)
     normalized = [_normalize_detected_element(el, i + 1) for i, el in enumerate(elements)]
     if not normalized:
         return []
@@ -629,15 +670,26 @@ def build_spatial_hierarchy(elements: List[Dict[str, Any]]) -> List[Dict[str, An
 
     # Identify container candidates (explicit card/container or large bounding boxes)
     container_types = {"card", "container"}
+    non_container_types = {
+        "heading", "header", "title", "label", "paragraph", "desc",
+        "button", "btn", "submit", "textbox", "input", "input_field", "textfield",
+        "checkbox", "radiobutton", "radio", "link"
+    }
     
     # Check parent-child enclosure
     child_ids = set()
     for parent in sanitized:
         p_name = parent["name"].lower()
-        is_container_candidate = (p_name in container_types) or (parent["area"] > 25000 and parent["w"] > 180 and parent["h"] > 120)
+        is_container_candidate = (p_name in container_types) or (
+            p_name not in non_container_types and parent["area"] > 25000 and parent["w"] > 180 and parent["h"] > 120
+        )
         
         if is_container_candidate:
             for child in sanitized:
+                c_name = child["name"].lower()
+                # Prevent headings detected at the top of the sketch from being swallowed or pushed to the bottom
+                if c_name in {"heading", "header", "title"} and child["y1"] <= parent["y1"] + 25:
+                    continue
                 if child["id"] not in child_ids and _is_enclosed(parent, child):
                     parent["children"].append(child)
                     child_ids.add(child["id"])
@@ -1004,6 +1056,16 @@ def synthesize_layout_code(
       2. Semantic HTML + Tailwind CSS string.
       3. AST JSON string.
     """
+    # Strictly sort elements by top-to-bottom bounding box position: [ymin, xmin, ymax, xmax]
+    for elem in detected_elements:
+        if "box" not in elem or not isinstance(elem["box"], (list, tuple)) or len(elem["box"]) != 4:
+            y1 = elem.get("y1", elem.get("y", 0))
+            x1 = elem.get("x1", elem.get("x", 0))
+            y2 = elem.get("y2", y1 + elem.get("h", elem.get("height", 40)))
+            x2 = elem.get("x2", x1 + elem.get("w", elem.get("width", 100)))
+            elem["box"] = [y1, x1, y2, x2]
+    detected_elements.sort(key=lambda elem: (elem['box'][0], elem['box'][1]))
+
     hierarchy = build_spatial_hierarchy(detected_elements)
 
     # Safe fallback if empty detections

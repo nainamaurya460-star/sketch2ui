@@ -17,8 +17,11 @@ COLOR_MAP = {
     "heading": "bg-purple-500",
     "image": "bg-emerald-500",
     "image_placeholder": "bg-emerald-500",
+    "brandheader": "bg-emerald-500",
+    "heroimage": "bg-emerald-500",
     "label": "bg-indigo-500",
     "link": "bg-pink-500",
+    "footerlink": "bg-pink-500",
     "paragraph": "bg-blue-500",
     "radiobutton": "bg-orange-500",
     "select": "bg-teal-500",
@@ -29,35 +32,54 @@ COLOR_MAP = {
 }
 
 SYSTEM_INSTRUCTION = (
-    "You are an expert Frontend Systems Architect. Analyze this hand-drawn UI wireframe.\n"
-    "Extract true UI hierarchy: Headings, Text Inputs (with exact labels and placeholders), "
-    "Checkboxes, Links, and Primary/Secondary Buttons.\n"
-    "Group side-by-side elements (like Checkbox + Forgot Password, or First Name + Last Name) "
-    "into horizontal rows.\n"
-    "Output strictly valid JSON conforming to the AST Schema. Never guess placeholder dummy buttons."
+    "You are a Senior UI/UX Designer & Frontend Engineer. Analyze this hand-drawn UI wireframe and "
+    "transform it into a cohesive, realistic, production-ready SaaS interface AST—never raw wireframe skeletons.\n"
+    "Follow these design rules:\n"
+    "1. Detect overall layout intent: set \"page_intent\" to one of \"login\", \"signup\", \"dashboard\", or \"landing\".\n"
+    "2. Semantic image/logo classification: When a sketch contains an \"IMAGE\" box, mountain icon, or emblem at the top "
+    "of a card or form, classify it as {\"type\": \"BrandHeader\", \"context\": \"auth_logo\", \"brand_name\": \"...\"}. "
+    "When a sketch contains a wide image/media block, classify it as {\"type\": \"HeroImage\", \"context\": \"banner\", \"caption\": \"...\"}. "
+    "Never emit raw empty placeholder boxes.\n"
+    "3. Realistic microcopy inference: Pair primary headings with a concise, helpful \"subtitle\" when missing "
+    "(e.g., for \"Welcome Back\", add \"subtitle\": \"Sign in to continue to your account\").\n"
+    "4. Inputs & Labels: Extract every input field with an explicit human-readable \"label\", appropriate \"input_type\" "
+    "(email, password, text, tel, number, search), and realistic \"placeholder\" (never merged OCR text).\n"
+    "5. Side-by-side grouping: Group horizontal elements (such as Remember Me checkbox + Forgot Password link, or "
+    "First Name + Last Name) into a \"row\" object.\n"
+    "6. Footer prompts: Extract bottom account/navigation prompts (e.g., \"Don't have an account? Sign Up\") as "
+    "{\"type\": \"footer_link\", \"text\": \"Don't have an account?\", \"highlight_text\": \"Sign Up\", \"href\": \"#signup\"}.\n"
+    "7. Output strictly valid JSON conforming to the AST Schema. Never invent unrelated placeholder dummy buttons."
 )
 
-JSON_PROMPT = """Analyze this hand-drawn UI wireframe image and produce a clean, structured UI Abstract Syntax Tree (AST).
+JSON_PROMPT = """Analyze this hand-drawn UI wireframe image as a Senior UI/UX Designer & Frontend Engineer and produce a realistic, production-ready SaaS UI Abstract Syntax Tree (AST).
 You must output ONLY valid, parseable JSON matching the following schema:
 {
+  "page_intent": "login | signup | dashboard | landing",
   "screen_type": "Authentication | Dashboard | Form | Landing Page",
   "theme": "dark_glassmorphic",
   "screen_meta": {
     "title": "Title of the screen",
+    "page_intent": "login",
     "screen_type": "Authentication",
     "theme": "dark_glassmorphic"
   },
   "components": [
     {
+      "type": "BrandHeader",
+      "context": "auth_logo",
+      "brand_name": "Acme Cloud"
+    },
+    {
       "type": "heading",
-      "text": "Heading text",
+      "text": "Welcome Back",
+      "subtitle": "Sign in to continue to your account",
       "level": 1
     },
     {
       "type": "text_input",
-      "label": "Label text (e.g. Email Address, Password, Username)",
-      "placeholder": "Placeholder text (e.g. user@example.com, ••••••••)",
-      "input_type": "email | password | text | number | tel"
+      "label": "Email Address",
+      "placeholder": "you@example.com",
+      "input_type": "email"
     },
     {
       "type": "row",
@@ -78,9 +100,16 @@ You must output ONLY valid, parseable JSON matching the following schema:
       "type": "button",
       "text": "SIGN IN",
       "variant": "primary"
+    },
+    {
+      "type": "footer_link",
+      "text": "Don't have an account?",
+      "highlight_text": "Sign Up",
+      "href": "#signup"
     }
   ]
 }
+For wide banner or hero visuals, use {"type": "HeroImage", "context": "banner", "caption": "Product Overview"}.
 Do NOT wrap the output in markdown code blocks. Output purely the JSON object."""
 
 
@@ -266,12 +295,24 @@ class MultimodalVisionService:
         if "screen_meta" not in parsed:
             parsed["screen_meta"] = {
                 "title": parsed.get("screen_type", "Synthesized Wireframe"),
+                "page_intent": parsed.get("page_intent", "login"),
                 "screen_type": parsed.get("screen_type", "Authentication"),
                 "theme": parsed.get("theme", "dark_glassmorphic")
             }
 
         if "screen_type" not in parsed:
             parsed["screen_type"] = parsed["screen_meta"].get("screen_type", "Form")
+
+        if "page_intent" not in parsed:
+            st = str(parsed.get("screen_type", "")).lower()
+            if "dash" in st:
+                parsed["page_intent"] = "dashboard"
+            elif "land" in st:
+                parsed["page_intent"] = "landing"
+            elif "sign up" in st or "register" in st:
+                parsed["page_intent"] = "signup"
+            else:
+                parsed["page_intent"] = parsed["screen_meta"].get("page_intent", "login")
 
         if "theme" not in parsed:
             parsed["theme"] = "dark_glassmorphic"
@@ -329,24 +370,36 @@ class MultimodalVisionService:
 
             else:
                 canonical_name = self._map_canonical_name(c_type)
-                el_h = 40 if c_type in ["heading", "checkbox", "link"] else 50
+                if canonical_name == "BrandHeader":
+                    el_h, el_w, el_x = 72, 72, card_x + (card_w - 72) // 2
+                elif canonical_name == "HeroImage":
+                    el_h, el_w, el_x = 160, card_w, card_x
+                else:
+                    el_h = 40 if c_type in ["heading", "checkbox", "link", "footer_link", "footerlink"] else 50
+                    el_w, el_x = card_w, card_x
+
                 el_dict = {
                     "name": canonical_name,
                     "class_name": canonical_name,
                     "conf": "99%",
-                    "box": [current_y, card_x, current_y + el_h, card_x + card_w],
-                    "x1": card_x,
+                    "box": [current_y, el_x, current_y + el_h, el_x + el_w],
+                    "x1": el_x,
                     "y1": current_y,
-                    "x2": card_x + card_w,
+                    "x2": el_x + el_w,
                     "y2": current_y + el_h,
-                    "w": card_w,
+                    "w": el_w,
                     "h": el_h,
                     "color": COLOR_MAP.get(canonical_name.lower(), "bg-cyan-500"),
-                    "text": comp.get("text") or comp.get("label"),
+                    "text": comp.get("text") or comp.get("label") or comp.get("caption") or comp.get("brand_name"),
                     "label_above": comp.get("label") if c_type in ["text_input", "textbox", "input"] else None,
                     "placeholder": comp.get("placeholder") or (comp.get("text") if c_type in ["text_input", "textbox", "input"] else None),
                     "type": comp.get("input_type") or comp.get("type"),
-                    "variant": comp.get("variant", "primary" if c_type == "button" else None)
+                    "variant": comp.get("variant", "primary" if c_type == "button" else None),
+                    "subtitle": comp.get("subtitle"),
+                    "context": comp.get("context"),
+                    "brand_name": comp.get("brand_name"),
+                    "highlight_text": comp.get("highlight_text"),
+                    "href": comp.get("href"),
                 }
                 elements.append(el_dict)
                 current_y += el_h + 16
@@ -358,7 +411,13 @@ class MultimodalVisionService:
     def _map_canonical_name(self, comp_type: str) -> str:
         """Maps diverse VLM type strings to canonical Sketch2UI component names."""
         ct = comp_type.lower()
-        if "head" in ct or "title" in ct:
+        if "brand" in ct:
+            return "BrandHeader"
+        elif "hero" in ct:
+            return "HeroImage"
+        elif "footer" in ct:
+            return "FooterLink"
+        elif "head" in ct or "title" in ct:
             return "Heading"
         elif "button" in ct or "btn" in ct or "submit" in ct:
             return "Button"

@@ -35,8 +35,11 @@ const COLOR_MAP = {
   checkbox: 'bg-amber-500',
   heading: 'bg-purple-500',
   image: 'bg-emerald-500',
+  brandheader: 'bg-emerald-500',
+  heroimage: 'bg-emerald-500',
   label: 'bg-indigo-500',
   link: 'bg-pink-500',
+  footerlink: 'bg-pink-500',
   paragraph: 'bg-blue-500',
   radiobutton: 'bg-orange-500',
   select: 'bg-teal-500',
@@ -637,69 +640,114 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
                             {/* Rendered Element */}
                             {(() => {
-                              // 1. Heading: Bold <h2> / <h3> typography block
-                              if (type === "heading" || type.includes("heading") || type.includes("title") || type.includes("header")) {
-                                const headingText = customText || (i === 0 ? "Main Heading" : "Section Heading");
+                              const rawNoise = new Set(['image', 'img', 'image asset', 'image placeholder', 'logo', 'photo', 'textbox', 'input', 'action button']);
+                              const cleanText = customText && !rawNoise.has(customText.toLowerCase()) ? customText : '';
+
+                              // 0. FooterLink
+                              if (
+                                type === 'footerlink' || type === 'footer_link' || type === 'footer' ||
+                                customText.toLowerCase().includes("don't have an account") ||
+                                customText.toLowerCase().includes('already have an account')
+                              ) {
+                                const rawFooter = customText || "Don't have an account? Sign Up";
+                                const parts = rawFooter.includes('?') ? rawFooter.split('?') : [rawFooter, el.highlight_text || 'Sign Up'];
+                                const prefix = rawFooter.includes('?') ? `${parts[0].trim()}?` : parts[0];
+                                const hi = el.highlight_text || (rawFooter.includes('?') ? parts.slice(1).join('?').trim() : 'Sign Up') || 'Sign Up';
                                 return (
-                                  <div className="w-full py-1">
-                                    {i === 0 ? (
-                                      <h2 className="text-xl font-bold tracking-tight text-white leading-snug">
-                                        {headingText}
-                                      </h2>
-                                    ) : (
-                                      <h3 className="text-lg font-bold tracking-tight text-zinc-100 leading-snug">
-                                        {headingText}
-                                      </h3>
-                                    )}
+                                  <p className="text-xs text-slate-400 mt-4 text-center">
+                                    {prefix} <span className="text-cyan-400 font-medium hover:underline">{hi}</span>
+                                  </p>
+                                );
+                              }
+
+                              // 1. Heading: Bold <h2> typography block + optional subtitle
+                              if (type === "heading" || type.includes("heading") || type.includes("title") || type.includes("header")) {
+                                const headingText = cleanText || (i === 0 ? "Welcome Back" : "Section Heading");
+                                const hLow = headingText.toLowerCase();
+                                const sub = el.subtitle || (
+                                  (hLow.includes('welcome back') || hLow.includes('sign in') || hLow.includes('login'))
+                                    ? 'Sign in to continue to your account'
+                                    : (hLow.includes('create account') || hLow.includes('sign up'))
+                                      ? 'Get started with your free workspace'
+                                      : null
+                                );
+                                return (
+                                  <div className="w-full py-1 space-y-1">
+                                    <h2 className="text-2xl font-bold tracking-tight text-white leading-snug">
+                                      {headingText}
+                                    </h2>
+                                    {sub && <p className="text-sm text-slate-400 mt-1">{sub}</p>}
                                   </div>
                                 );
                               }
 
-                              // 2. Button: Real styled button
+                              // 2. Button: Production gradient CTA button
                               if (type === "button" || type.includes("button") || type.includes("btn") || type.includes("submit")) {
                                 const isSec = el.variant === 'secondary';
                                 return (
-                                  <button className={`w-full px-4 py-2.5 rounded-xl font-semibold text-xs tracking-wide shadow-lg transition-all pointer-events-none flex items-center justify-center gap-2 ${
-                                    isSec 
-                                      ? 'border border-white/10 bg-white/5 text-zinc-300' 
-                                      : 'bg-cyan-500 text-black shadow-cyan-500/20'
+                                  <button className={`w-full py-2.5 px-4 rounded-xl font-semibold text-xs tracking-wide shadow-lg transition-all pointer-events-none flex items-center justify-center gap-2 ${
+                                    isSec
+                                      ? 'border border-white/10 bg-white/5 text-zinc-300'
+                                      : 'bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 shadow-cyan-500/20'
                                   }`}>
-                                    <span>{customText || (isSec ? "Cancel" : "Action Button")}</span>
+                                    <span>{cleanText || (isSec ? "Cancel" : "Continue")}</span>
                                   </button>
                                 );
                               }
 
-                              // 3. TextBox: Real input field with placeholder text
+                              // 3. TextBox: Explicit <label> + focus-ring <input>
                               if (type === "textbox" || type === "text_box" || type.includes("textbox") || type.includes("input") || type.includes("field") || type === "text") {
-                                const isPwd = customText.toLowerCase().includes("password");
+                                const rawLbl = el.label_above || (el.label && !['textbox', 'input', 'textfield', 'input_field'].includes(el.label.toLowerCase()) ? el.label : '');
+                                const ph = el.placeholder || cleanText || '';
+                                const isPwd = el.type === 'password' || ph.toLowerCase().includes('password') || (rawLbl && rawLbl.toLowerCase().includes('password'));
+                                const isEmail = el.type === 'email' || ph.toLowerCase().includes('email') || ph.includes('@') || (rawLbl && rawLbl.toLowerCase().includes('email'));
+                                const labelText = rawLbl || (isEmail ? 'Email Address' : isPwd ? 'Password' : 'Input Field');
+                                const placeholder = ph || (isEmail ? 'you@example.com' : isPwd ? '••••••••' : `Enter ${labelText.toLowerCase()}...`);
                                 return (
-                                  <div className="w-full">
-                                    <input 
-                                      type={isPwd ? "password" : "text"} 
-                                      placeholder={customText || "Enter text..."} 
-                                      readOnly 
-                                      className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none pointer-events-none" 
+                                  <div className="w-full space-y-1.5">
+                                    <label className="block text-xs font-medium text-zinc-300">{labelText}</label>
+                                    <input
+                                      type={isPwd ? "password" : isEmail ? "email" : "text"}
+                                      placeholder={placeholder}
+                                      readOnly
+                                      className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 pointer-events-none"
                                     />
                                   </div>
                                 );
                               }
 
-                              // 4. Image: Wireframe image container with photo placeholder icon & "Image Asset" label (or 2x2 grid)
-                              if (type === "image" || type.includes("image") || type.includes("img") || type.includes("photo")) {
+                              // 4. Image / BrandHeader / HeroImage: Brand Emblem or Styled Visual
+                              if (type === "image" || type.includes("image") || type.includes("img") || type.includes("photo") || type.includes("brand") || type.includes("hero")) {
                                 const isGrid = el.is_grid || el.variant === 'grid' || type.includes("grid");
+                                const isSmallSquare = Boolean(el.w && el.h && el.h > 0 && (el.w / el.h >= 0.55 && el.w / el.h <= 1.75) && el.w <= 180 && el.h <= 160);
+                                const isLogo = type.includes('brand') || el.context === 'auth_logo' || (isSmallSquare && !type.includes('hero') && el.context !== 'banner');
+                                const brandCaption = el.brand_name || cleanText;
+
+                                if (isLogo && !isGrid) {
+                                  return (
+                                    <div className="flex flex-col items-center text-center space-y-2 py-1">
+                                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">
+                                        <Layers className="w-6 h-6 text-slate-950" />
+                                      </div>
+                                      {brandCaption && (
+                                        <span className="text-xs font-semibold tracking-wide text-slate-300">{brandCaption}</span>
+                                      )}
+                                    </div>
+                                  );
+                                }
                                 if (isGrid) {
                                   return (
                                     <div className="w-full grid grid-cols-2 gap-2.5">
                                       {[1, 2, 3, 4].map((tileIdx) => (
-                                        <div 
+                                        <div
                                           key={tileIdx}
-                                          className="aspect-square rounded-xl bg-white/[0.04] border border-dashed border-white/15 flex flex-col items-center justify-center gap-1.5 p-2 text-center"
+                                          className="aspect-square rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/40 to-indigo-950/60 border border-white/10 flex flex-col items-center justify-center gap-1.5 p-2 text-center"
                                         >
-                                          <div className="w-6 h-6 rounded-md bg-white/5 border border-white/10 flex items-center justify-center">
+                                          <div className="w-7 h-7 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center">
                                             <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
                                           </div>
-                                          <span className="text-[10px] font-mono text-zinc-400">
-                                            {customText ? `${customText} ${tileIdx}` : "Image Asset"}
+                                          <span className="text-[10px] font-medium text-slate-300">
+                                            {cleanText ? `${cleanText} ${tileIdx}` : `Preview ${tileIdx}`}
                                           </span>
                                         </div>
                                       ))}
@@ -707,12 +755,12 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                   );
                                 }
                                 return (
-                                  <div className="w-full aspect-video rounded-xl bg-white/[0.04] border border-dashed border-white/15 flex flex-col items-center justify-center gap-2 p-4 text-center">
-                                    <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shadow-inner">
-                                      <ImageIcon className="w-4 h-4 text-cyan-400" />
+                                  <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10 shadow-inner flex flex-col items-center justify-center gap-2 p-4 text-center">
+                                    <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center">
+                                      <ImageIcon className="w-5 h-5 text-cyan-400" />
                                     </div>
-                                    <span className="text-xs font-mono text-zinc-300 font-medium tracking-wide">
-                                      {customText || "Image Asset"}
+                                    <span className="text-xs font-medium text-slate-300">
+                                      {brandCaption || "Featured Visual"}
                                     </span>
                                   </div>
                                 );
@@ -720,20 +768,20 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
                               // 5. Paragraph
                               if (type.includes("paragraph") || type.includes("desc")) {
-                                return <p className="text-xs text-zinc-400 leading-relaxed">{customText || "Turn sketches into production-ready UI components."}</p>;
+                                return <p className="text-xs text-slate-400 leading-relaxed">{cleanText || "Turn sketches into production-ready UI components."}</p>;
                               }
 
                               // 6. Label
                               if (type.includes("label")) {
-                                return <label className="block text-xs font-medium text-zinc-300">{customText || "Label Field"}</label>;
+                                return <label className="block text-xs font-medium text-zinc-300">{cleanText || "Email Address"}</label>;
                               }
 
                               // 7. CheckBox
                               if (type.includes("check")) {
                                 return (
                                   <label className="flex items-center gap-2 text-xs text-zinc-300 pointer-events-none">
-                                    <input type="checkbox" className="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500" readOnly />
-                                    <span>{customText || "Option Checkbox"}</span>
+                                    <input type="checkbox" className="w-4 h-4 rounded bg-white/5 border-white/10 accent-cyan-500 text-cyan-500" readOnly />
+                                    <span>{cleanText || "Remember me"}</span>
                                   </label>
                                 );
                               }
@@ -742,8 +790,8 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                               if (type.includes("radio")) {
                                 return (
                                   <label className="flex items-center gap-2 text-xs text-zinc-300 pointer-events-none">
-                                    <input type="radio" name={`preview-radio-${el.id || i}`} defaultChecked readOnly className="w-4 h-4 bg-white/5 border-white/10 text-cyan-500" />
-                                    <span>{customText || "Radio Option"}</span>
+                                    <input type="radio" name={`preview-radio-${el.id || i}`} defaultChecked readOnly className="w-4 h-4 bg-white/5 border-white/10 accent-cyan-500 text-cyan-500" />
+                                    <span>{cleanText || "Radio Option"}</span>
                                   </label>
                                 );
                               }
@@ -752,19 +800,19 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                               if (type.includes("select") || type.includes("dropdown")) {
                                 return (
                                   <select disabled className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs pointer-events-none">
-                                    <option>{customText || "Select Option"}</option>
+                                    <option>{cleanText || "Select Option"}</option>
                                   </select>
                                 );
                               }
 
                               // 10. Link
                               if (type.includes("link") || type.includes("anchor")) {
-                                return <span className="text-xs text-cyan-400 underline underline-offset-2">{customText || "Learn More →"}</span>;
+                                return <span className="text-xs text-cyan-400 hover:underline underline-offset-2">{cleanText || "Forgot Password?"}</span>;
                               }
 
                               return (
                                 <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-300">
-                                  {customText || el.name || "Component"}
+                                  {cleanText || el.name || "Component"}
                                 </div>
                               );
                             })()}

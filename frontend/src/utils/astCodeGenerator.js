@@ -51,7 +51,11 @@ function computeVerticalOverlap(a, b) {
 }
 
 function areHorizontallyAligned(a, b) {
-  const standalone = ['heading', 'header', 'title', 'image', 'img', 'photo'];
+  const standalone = [
+    'heading', 'header', 'title', 'image', 'img', 'photo',
+    'brandheader', 'brand_header', 'heroimage', 'hero_image',
+    'footerlink', 'footer_link', 'footer'
+  ];
   const aType = (a.name || '').toLowerCase();
   const bType = (b.name || '').toLowerCase();
 
@@ -133,70 +137,240 @@ export function clusterElementsIntoRows(elements) {
   return clusters;
 }
 
-function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false) {
+const RAW_PLACEHOLDER_NOISE = new Set([
+  'image', 'img', 'image asset', 'image placeholder', 'logo', 'photo',
+  'textbox', 'input', 'input_field', 'text_box', 'textfield',
+  'action button', 'button', 'container', 'card',
+]);
+
+function cleanOcrTextValue(raw) {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).replace(/\s+/g, ' ').trim().replace(/^[ ._\-|~`'":;,\[\](){}\\/]+|[ ._\-|~`'":;,\[\](){}\\/]+$/g, '');
+  if (!cleaned) return null;
+  const nonAlnum = (cleaned.match(/[^a-zA-Z0-9 .@_\-?!'•*]/g) || []).length;
+  if (cleaned.length > 50 || (cleaned.length > 4 && nonAlnum / cleaned.length > 0.35)) {
+    return null;
+  }
+  if (RAW_PLACEHOLDER_NOISE.has(cleaned.toLowerCase())) {
+    return null;
+  }
+  return cleaned;
+}
+
+function inferHeadingSubtitle(headingText, explicitSubtitle = null) {
+  if (explicitSubtitle && String(explicitSubtitle).trim()) {
+    return String(explicitSubtitle).trim();
+  }
+  const h = (headingText || '').toLowerCase();
+  if (h.includes('welcome back') || h.includes('sign in') || h.includes('log in') || h.includes('login')) {
+    return 'Sign in to continue to your account';
+  }
+  if (h.includes('create account') || h.includes('sign up') || h.includes('get started') || h.includes('register')) {
+    return 'Get started with your free workspace';
+  }
+  if (h.includes('dashboard') || h.includes('analytics') || h.includes('overview')) {
+    return 'Real-time metrics and workspace activity';
+  }
+  return null;
+}
+
+function isFooterPromptText(text) {
+  if (!text) return false;
+  const low = text.toLowerCase();
+  return (
+    low.includes("don't have an account") ||
+    low.includes('already have an account') ||
+    low.includes('new here?') ||
+    low.includes('need an account')
+  );
+}
+
+function resolveInputFields(el, idx = 0) {
+  let rawLabel = el.label_above;
+  if (!rawLabel && el.label && !['textbox', 'input', 'textfield', 'input_field'].includes(el.label.toLowerCase())) {
+    rawLabel = el.label;
+  }
+  const cleanLabel = cleanOcrTextValue(rawLabel);
+  const cleanPlaceholder = cleanOcrTextValue(el.placeholder);
+  const cleanText = cleanOcrTextValue(el.text);
+
+  const candidatePh = cleanPlaceholder || cleanText || '';
+  let inputType = 'text';
+  const explicitType = (el.type || '').toLowerCase();
+  if (['email', 'password', 'number', 'tel', 'search', 'text'].includes(explicitType)) {
+    inputType = explicitType;
+  } else if (candidatePh.toLowerCase().includes('email') || candidatePh.includes('@') || (cleanLabel && cleanLabel.toLowerCase().includes('email'))) {
+    inputType = 'email';
+  } else if (candidatePh.toLowerCase().includes('password') || (cleanLabel && cleanLabel.toLowerCase().includes('password'))) {
+    inputType = 'password';
+  } else if (candidatePh.toLowerCase().includes('phone') || (cleanLabel && cleanLabel.toLowerCase().includes('phone'))) {
+    inputType = 'tel';
+  } else if (candidatePh.toLowerCase().includes('search') || (cleanLabel && cleanLabel.toLowerCase().includes('search'))) {
+    inputType = 'search';
+  }
+
+  let labelText = cleanLabel;
+  if (!labelText) {
+    if (inputType === 'email') labelText = 'Email Address';
+    else if (inputType === 'password') labelText = 'Password';
+    else if (inputType === 'tel') labelText = 'Phone Number';
+    else if (inputType === 'search') labelText = 'Search';
+    else if (cleanText && cleanText.split(' ').length <= 3 && !cleanText.includes('@')) {
+      labelText = cleanText;
+    } else {
+      const defaults = [
+        ['Email Address', 'email', 'you@example.com'],
+        ['Password', 'password', '••••••••'],
+        ['Full Name', 'text', 'Alex Morgan'],
+        ['Workspace Name', 'text', 'Acme Studio'],
+      ];
+      const pick = defaults[idx % defaults.length];
+      labelText = pick[0];
+      if (!el.type) inputType = pick[1];
+    }
+  }
+
+  let placeholder = cleanPlaceholder;
+  if (!placeholder) {
+    if (cleanText && cleanText.toLowerCase() !== labelText.toLowerCase()) {
+      placeholder = cleanText;
+    } else if (inputType === 'email') {
+      placeholder = 'you@example.com';
+    } else if (inputType === 'password') {
+      placeholder = '••••••••';
+    } else if (inputType === 'tel') {
+      placeholder = '+1 (555) 000-0000';
+    } else if (inputType === 'search') {
+      placeholder = 'Search...';
+    } else {
+      placeholder = `Enter ${labelText.toLowerCase()}...`;
+    }
+  }
+
+  return { labelText, inputType, placeholder };
+}
+
+function renderBrandOrHeroImage(el, attr, type) {
+  const ctx = (el.context || '').toLowerCase();
+  const isSmallSquare = Boolean(el.w && el.h && el.h > 0 && (el.w / el.h >= 0.55 && el.w / el.h <= 1.75) && el.w <= 180 && el.h <= 160);
+  const isLogo = type.includes('brand') || ctx === 'auth_logo' || (isSmallSquare && !type.includes('hero') && ctx !== 'banner');
+  const cleanBrand = cleanOcrTextValue(el.brand_name) || cleanOcrTextValue(el.text);
+
+  if (isLogo) {
+    const brandSpan = cleanBrand
+      ? `\n  <span ${attr}="text-xs font-semibold tracking-wide text-slate-300">${cleanBrand}</span>`
+      : '';
+    return `<div ${attr}="flex flex-col items-center text-center space-y-2 pb-1">
+  <div ${attr}="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">
+    <svg ${attr}="w-6 h-6 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2L2 7l10 5 10-5-10-5z" />
+      <path d="M2 17l10 5 10-5" />
+      <path d="M2 12l10 5 10-5" />
+    </svg>
+  </div>${brandSpan}
+</div>`;
+  }
+
+  const caption = cleanBrand || 'Featured Visual';
+  return `<div ${attr}="relative w-full aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10 shadow-inner flex items-center justify-center p-6">
+  <div ${attr}="absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-500/20 blur-2xl" />
+  <div ${attr}="absolute -bottom-10 -right-10 w-40 h-40 rounded-full bg-blue-600/20 blur-2xl" />
+  <div ${attr}="relative z-10 flex flex-col items-center text-center gap-2">
+    <div ${attr}="w-10 h-10 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center">
+      <svg ${attr}="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="M21 15l-5-5L5 21" />
+      </svg>
+    </div>
+    <span ${attr}="text-xs font-medium text-slate-300">${caption}</span>
+  </div>
+</div>`;
+}
+
+function renderFooterLink(el, attr) {
+  const raw = (el.text || "Don't have an account?").trim();
+  let prefix = raw;
+  let hi = (el.highlight_text || '').trim();
+  if (!hi && raw.includes('?')) {
+    const parts = raw.split('?');
+    prefix = `${parts[0].trim()}?`;
+    hi = parts.slice(1).join('?').trim() || 'Sign Up';
+  } else if (!hi) {
+    const ctas = ['Sign Up', 'Sign In', 'Log In', 'Register', 'Create one'];
+    const found = ctas.find(c => raw.toLowerCase().includes(c.toLowerCase()));
+    if (found) {
+      const idx = raw.toLowerCase().lastIndexOf(found.toLowerCase());
+      prefix = raw.slice(0, idx).trim();
+      hi = raw.slice(idx).trim();
+    } else {
+      hi = 'Sign Up';
+    }
+  }
+  const href = el.href || '#signup';
+  return `<p ${attr}="text-xs text-slate-400 mt-4 text-center">
+  ${prefix} <a href="${href}" ${attr}="text-cyan-400 font-medium hover:underline">${hi}</a>
+</p>`;
+}
+
+function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false, idx = 0) {
   const type = (el.name || 'TextBox').toLowerCase().replace(/[- ]/g, '_');
   const attr = isJsx ? 'className' : 'class';
-  const customText = (el.text || '').trim();
+  const customText = cleanOcrTextValue(el.text) || '';
+
+  // 0. FooterLink
+  if (['footerlink', 'footer_link', 'footer'].includes(type) || isFooterPromptText(el.text)) {
+    return renderFooterLink(el, attr);
+  }
 
   // 1. Heading
   if (['heading', 'title', 'header'].includes(type)) {
-    const text = customText || 'Section Title';
-    return `<h2 ${attr}="text-lg font-bold tracking-tight text-white">${text}</h2>`;
+    const text = customText || 'Welcome Back';
+    const subtitle = inferHeadingSubtitle(text, el.subtitle);
+    const headingTag = `<h2 ${attr}="text-2xl font-bold tracking-tight text-white">${text}</h2>`;
+    if (subtitle) {
+      return `<div ${attr}="space-y-1">\n  ${headingTag}\n  <p ${attr}="text-sm text-slate-400 mt-1">${subtitle}</p>\n</div>`;
+    }
+    return headingTag;
   }
 
   // 2. Button
   if (['button', 'btn', 'submit'].includes(type)) {
     const isSecondary = isSecondaryBtn || el.variant === 'secondary';
     if (isSecondary) {
-      const text = customText || el.text || 'Cancel';
+      const text = customText || 'Cancel';
       return `<button ${attr}="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">${text}</button>`;
     } else {
-      const text = customText || el.text || 'Submit';
-      return `<button ${attr}="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">${text}</button>`;
+      const text = customText || 'Continue';
+      const wCls = inRow ? '' : 'w-full ';
+      return `<button ${attr}="${wCls}py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">${text}</button>`;
     }
   }
 
-  // 3. TextBox / Input
+  // 3. TextBox / Input (always explicit <label> above <input>)
   if (['textbox', 'input', 'input_field', 'textfield'].includes(type)) {
-    const placeholder = el.placeholder || customText || 'Enter text...';
-    const labelText = el.label_above || (el.label && !['textbox', 'input', 'textfield', 'input_field'].includes(el.label.toLowerCase()) ? el.label : null);
-    
-    let inputType = 'text';
-    if (el.type) {
-      inputType = el.type;
-    } else if (placeholder.toLowerCase().includes('email') || placeholder.includes('@') || (labelText && labelText.toLowerCase().includes('email'))) {
-      inputType = 'email';
-    } else if (placeholder.toLowerCase().includes('password') || (labelText && labelText.toLowerCase().includes('password'))) {
-      inputType = 'password';
-    }
-
-    const widthCls = inRow ? 'flex-1 w-full' : 'w-full';
-    const inputMarkup = `<input type="${inputType}" placeholder="${placeholder}" ${attr}="${widthCls} px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />`;
-
-    if (labelText) {
-      const containerW = inRow ? 'flex-1 w-full' : 'w-full';
-      return `<div ${attr}="${containerW} space-y-1.5">\n  <label ${attr}="block text-xs font-medium text-zinc-300">${labelText}</label>\n  ${inputMarkup}\n</div>`;
-    }
-    return inputMarkup;
+    const { labelText, inputType, placeholder } = resolveInputFields(el, idx);
+    const containerW = inRow ? 'flex-1 w-full' : 'w-full';
+    return `<div ${attr}="${containerW} space-y-1.5">\n  <label ${attr}="block text-xs font-medium text-zinc-300">${labelText}</label>\n  <input type="${inputType}" placeholder="${placeholder}" ${attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all" />\n</div>`;
   }
 
   // 4. Paragraph
   if (['paragraph', 'desc', 'description'].includes(type)) {
     const text = customText || 'Turn your hand-drawn wireframes into production-ready UI components instantly.';
-    return `<p ${attr}="text-xs text-zinc-400 leading-relaxed">${text}</p>`;
+    return `<p ${attr}="text-xs text-slate-400 leading-relaxed">${text}</p>`;
   }
 
   // 5. Label
   if (['label', 'text'].includes(type)) {
-    const text = customText || 'Label Field';
+    const text = customText || 'Email Address';
     return `<label ${attr}="block text-xs font-medium text-zinc-300">${text}</label>`;
   }
 
   // 6. CheckBox
   if (['checkbox', 'check_box'].includes(type)) {
-    const text = customText || 'Remember preference';
+    const text = customText || 'Remember me';
     return `<label ${attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-  <input type="checkbox" ${attr}="w-4 h-4 rounded bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />
+  <input type="checkbox" ${attr}="w-4 h-4 rounded bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />
   <span>${text}</span>
 </label>`;
   }
@@ -205,21 +379,21 @@ function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false) 
   if (['radiobutton', 'radio_button', 'radio'].includes(type)) {
     const text = customText || 'Standard Option';
     return `<label ${attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-  <input type="radio" name="wireframe_radio_group" ${attr}="w-4 h-4 bg-white/5 border-white/10 text-cyan-500 focus:ring-0 cursor-pointer" />
+  <input type="radio" name="wireframe_radio_group" ${attr}="w-4 h-4 bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />
   <span>${text}</span>
 </label>`;
   }
 
-  // 8. Image
-  if (['image', 'img', 'photo'].includes(type)) {
-    return `<div ${attr}="w-full aspect-video rounded-xl bg-white/5 border border-dashed border-white/10 flex items-center justify-center text-zinc-500 text-xs font-mono">Image Placeholder</div>`;
+  // 8. Image / BrandHeader / HeroImage
+  if (['image', 'img', 'photo', 'image_placeholder', 'brandheader', 'brand_header', 'heroimage', 'hero_image'].includes(type)) {
+    return renderBrandOrHeroImage(el, attr, type);
   }
 
   // 9. Select
   if (['select', 'dropdown'].includes(type)) {
     const opt = customText || 'Select an option...';
     return `<div ${attr}="relative w-full">
-  <select ${attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs appearance-none focus:outline-none focus:border-cyan-500/50 cursor-pointer">
+  <select ${attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs appearance-none focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 cursor-pointer">
     <option value="" disabled selected>${opt}</option>
     <option value="1">Primary Tier</option>
     <option value="2">Secondary Option</option>
@@ -229,8 +403,9 @@ function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false) 
 
   // 10. Link
   if (['link', 'anchor'].includes(type)) {
-    const text = customText || 'Learn More &rarr;';
-    return `<a href="#details" ${attr}="text-xs text-cyan-400 hover:text-cyan-300 underline underline-offset-2 transition-colors">${text}</a>`;
+    const text = customText || 'Forgot Password?';
+    const href = el.href || '#details';
+    return `<a href="${href}" ${attr}="text-xs text-cyan-400 hover:text-cyan-300 hover:underline underline-offset-2 transition-colors">${text}</a>`;
   }
 
   // Fallback
@@ -246,6 +421,8 @@ export function generateJsxAndTailwind(elements, projectName = 'Synthesized Wire
 
   const lines = [];
 
+  let inputIdx = 0;
+
   for (const cluster of clusters) {
     if (cluster.is_row) {
       if (cluster.is_all_buttons) {
@@ -253,15 +430,15 @@ export function generateJsxAndTailwind(elements, projectName = 'Synthesized Wire
         lines.push('      <div className="flex items-center justify-end gap-3 w-full pt-2">');
         cluster.elements.forEach((el, idx) => {
           const isSecondary = idx === 0 && cluster.elements.length > 1;
-          const rendered = renderElement(el, true, true, isSecondary);
+          const rendered = renderElement(el, true, true, isSecondary, idx);
           lines.push(`        ${rendered}`);
         });
         lines.push('      </div>');
       } else if (cluster.elements.some(e => ['checkbox', 'check_box'].includes((e.name || '').toLowerCase()))) {
         // Production Checkbox flex row
         lines.push('      <div className="flex items-center justify-between py-1">');
-        cluster.elements.forEach((el) => {
-          const rendered = renderElement(el, true, true, false);
+        cluster.elements.forEach((el, idx) => {
+          const rendered = renderElement(el, true, true, false, idx);
           lines.push(`        ${rendered}`);
         });
         lines.push('      </div>');
@@ -269,13 +446,13 @@ export function generateJsxAndTailwind(elements, projectName = 'Synthesized Wire
         // Responsive input/element row
         lines.push('      <div className="flex flex-col sm:flex-row items-center gap-4 w-full">');
         cluster.elements.forEach((el) => {
-          const rendered = renderElement(el, true, true, false);
+          const rendered = renderElement(el, true, true, false, inputIdx++);
           lines.push(`        ${rendered}`);
         });
         lines.push('      </div>');
       }
     } else {
-      const rendered = renderElement(cluster.element, true, false, false);
+      const rendered = renderElement(cluster.element, true, false, false, inputIdx++);
       lines.push(`      ${rendered}`);
     }
   }

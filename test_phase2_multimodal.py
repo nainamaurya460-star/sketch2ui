@@ -90,12 +90,13 @@ def test_vlm_ast_to_jsx_synthesis():
 
     # Heading assertion
     assert "Sign In to Sketch2UI" in jsx
-    assert '<h1 className="text-lg font-bold tracking-tight text-white">Sign In to Sketch2UI</h1>' in jsx
+    assert '<h1 className="text-2xl font-bold tracking-tight text-white">Sign In to Sketch2UI</h1>' in jsx
 
     # Separate label + typed input assertions
     assert '<label className="block text-xs font-medium text-zinc-300">Email Address</label>' in jsx
     assert 'type="email"' in jsx
     assert 'placeholder="user@example.com"' in jsx
+    assert 'focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400' in jsx
 
     assert '<label className="block text-xs font-medium text-zinc-300">Password</label>' in jsx
     assert 'type="password"' in jsx
@@ -104,21 +105,42 @@ def test_vlm_ast_to_jsx_synthesis():
     # Checkbox + Link row assertion
     assert '<div className="flex items-center justify-between py-1">' in jsx
     assert '<input type="checkbox"' in jsx
+    assert 'accent-cyan-500' in jsx
     assert "Remember me" in jsx
     assert '<a href="#forgot"' in jsx
     assert "Forgot Password?" in jsx
 
     # Primary Action Button assertion with exact casing
     assert ">SIGN IN</button>" in jsx
-    assert "bg-cyan-500" in jsx
+    assert "bg-gradient-to-r from-cyan-500 to-blue-600" in jsx
 
     # Tailwind markup sanity
-    assert '<h1 class="text-lg font-bold tracking-tight text-white">Sign In to Sketch2UI</h1>' in tailwind
+    assert '<h1 class="text-2xl font-bold tracking-tight text-white">Sign In to Sketch2UI</h1>' in tailwind
     assert 'type="email"' in tailwind
     assert 'type="password"' in tailwind
     assert "SIGN IN" in tailwind
 
-    print("  [OK] Synthesized JSX contains separate labels, type='email', type='password', row flexbox, and SIGN IN button.")
+    # Realistic SaaS AST synthesis: BrandHeader, HeroImage, subtitle, and footer_link
+    saas_ast = {
+        "page_intent": "login",
+        "screen_type": "Authentication",
+        "components": [
+            {"type": "BrandHeader", "context": "auth_logo", "brand_name": "Sketch2UI"},
+            {"type": "heading", "text": "Welcome Back", "subtitle": "Sign in to continue to your account", "level": 1},
+            {"type": "HeroImage", "context": "banner", "caption": "Workspace Preview"},
+            {"type": "footer_link", "text": "Don't have an account?", "highlight_text": "Sign Up", "href": "#signup"}
+        ]
+    }
+    saas_gen = synthesize_vlm_ast(saas_ast, project_name="SaaS Portal")
+    saas_jsx = saas_gen["jsx"]
+    assert "Image Asset" not in saas_jsx and "Image Placeholder" not in saas_jsx
+    assert "from-cyan-500 to-blue-600" in saas_jsx
+    assert "rounded-2xl overflow-hidden" in saas_jsx
+    assert '<p className="text-sm text-slate-400 mt-1">Sign in to continue to your account</p>' in saas_jsx
+    assert '<p className="text-xs text-slate-400 mt-4 text-center">' in saas_jsx
+    assert '<a href="#signup" className="text-cyan-400 font-medium hover:underline">Sign Up</a>' in saas_jsx
+
+    print("  [OK] Synthesized JSX contains BrandHeader, HeroImage, subtitle, separate labels, type='email'/'password', row flexbox, SIGN IN CTA, and footer link.")
 
 
 def test_ast_to_detected_elements_conversion():

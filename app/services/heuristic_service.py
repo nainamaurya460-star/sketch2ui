@@ -1459,20 +1459,74 @@ def _infer_input_type(raw_type: Optional[str], placeholder: str, label: Optional
     return "text"
 
 
+def _extract_tailwind_from_jsx(jsx_code: str) -> str:
+    """Extracts and normalizes the JSX return markup into clean HTML + Tailwind classes."""
+    body = jsx_code
+    ret_match = re.search(r"return\s*\(\s*([\s\S]*?)\s*\)\s*;?\s*\}\s*$", jsx_code)
+    if ret_match:
+        body = ret_match.group(1)
+    html = (
+        body.replace("className=", "class=")
+        .replace("htmlFor=", "for=")
+        .replace("defaultChecked", "checked")
+        .replace("strokeWidth=", "stroke-width=")
+        .replace("strokeLinecap=", "stroke-linecap=")
+        .replace("strokeLinejoin=", "stroke-linejoin=")
+    )
+    return html.strip()
+
+
+def _normalize_production_jsx(raw_jsx: str, comp_name: str) -> str:
+    """Ensures VLM-produced React JSX has React import and a valid default export."""
+    code = (raw_jsx or "").strip()
+    if code.startswith("```"):
+        lines = code.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1]
+        code = "\n".join(lines).strip()
+
+    if "export default" not in code:
+        if "function " in code:
+            code = f"export default {code}"
+        else:
+            code = (
+                f"export default function {comp_name}() {{\n"
+                f"  return (\n"
+                f"    {code}\n"
+                f"  );\n"
+                f"}}"
+            )
+    if "import React" not in code:
+        code = f'import React from "react";\n\n{code}'
+    return code
+
+
 def synthesize_vlm_ast(
     ast_data: Dict[str, Any],
     project_name: str = "Synthesized Wireframe"
 ) -> Dict[str, Any]:
     """
     Transforms a Multimodal Vision VLM AST into production-standard React 19 JSX and Tailwind markup.
-    Guarantees:
-      - BrandHeader / HeroImage render as sleek Brand Emblems or Gradient Hero visuals.
-      - Headings render with crisp text-2xl typography and optional muted subtitles.
-      - Inputs always render with explicit <label>, real type="email"/"password", and cyan focus rings.
-      - Checkbox rows render with flex container: <div className="flex items-center justify-between py-1">.
-      - Buttons render with gradient CTA styling and real recognized text labels (e.g. "SIGN IN").
-      - Footer links render centered with highlighted CTA action.
+    Prioritizes direct VLM `production_jsx` when present, falling back to hierarchical AST synthesis
+    with support for rows, grids, cards, navbars, selects, and responsive containers.
     """
+    comp_name = "".join(c for c in project_name.title() if c.isalnum()) or "SynthesizedWireframe"
+
+    # Priority 1: Direct high-fidelity VLM production_jsx
+    raw_prod_jsx = ast_data.get("production_jsx") if isinstance(ast_data, dict) else None
+    if isinstance(raw_prod_jsx, str) and raw_prod_jsx.strip() and "<" in raw_prod_jsx and ">" in raw_prod_jsx:
+        prod_jsx = _normalize_production_jsx(raw_prod_jsx, comp_name)
+        tailwind_html = _extract_tailwind_from_jsx(prod_jsx)
+        return {
+            "framework": "React + Tailwind",
+            "jsx": prod_jsx,
+            "tailwind": tailwind_html,
+            "json": json.dumps(ast_data, indent=2),
+            "production_jsx": prod_jsx,
+        }
+
     components = ast_data.get("components", []) if isinstance(ast_data, dict) else []
     if not components:
         return synthesize_layout_code([], project_name=project_name)
@@ -1482,8 +1536,12 @@ def synthesize_vlm_ast(
         "brand" in (c.get("type") or "").lower() or (c.get("context") or "").lower() == "auth_logo"
         for c in components
     )
+    has_wide_layout = page_intent in ("dashboard", "landing") or any(
+        (c.get("type") or "").lower() in ("grid", "navbar", "section")
+        for c in components
+    )
+    container_max_w = "max-w-4xl" if has_wide_layout else "max-w-md"
 
-    comp_name = "".join(c for c in project_name.title() if c.isalnum()) or "SynthesizedWireframe"
     jsx_lines = []
     tw_lines = []
     pad = "      "
@@ -1496,8 +1554,10 @@ def synthesize_vlm_ast(
         for m_line in markup_tw.split("\n"):
             tw_lines.append(f"{indent_tw}{m_line}")
 
-    for comp in components:
+    def _emit_component(comp: Dict[str, Any], cur_pad: str = pad, cur_tw_pad: str = "  ", in_row: bool = False):
+        nonlocal input_count
         c_type = (comp.get("type") or "textbox").lower()
+        children = comp.get("elements") or comp.get("children") or []
 
         # 0. BrandHeader / HeroImage / Image
         if any(k in c_type for k in ["brand", "hero", "img", "image", "photo"]):
@@ -1516,6 +1576,8 @@ def synthesize_vlm_ast(
                     brand_name=comp.get("brand_name"),
                     c_type=c_type,
                 ),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
         # 1. Heading
@@ -1525,19 +1587,46 @@ def synthesize_vlm_ast(
             tag = "h1" if level == 1 else "h2"
             subtitle = _infer_heading_subtitle(text, explicit_subtitle=comp.get("subtitle"), page_intent=page_intent)
             _append_block(
-                _render_heading_markup("className", text, subtitle=subtitle, tag=tag, centered=has_auth_logo),
-                _render_heading_markup("class", text, subtitle=subtitle, tag=tag, centered=has_auth_logo),
+                _render_heading_markup("className", text, subtitle=subtitle, tag=tag, centered=has_auth_logo and not has_wide_layout),
+                _render_heading_markup("class", text, subtitle=subtitle, tag=tag, centered=has_auth_logo and not has_wide_layout),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 2. Row Cluster (side-by-side elements)
-        elif c_type in ["row", "row_cluster"] or comp.get("elements"):
-            children = comp.get("elements", [])
+        # 2a. Grid / Card / Navbar / Section hierarchical containers
+        elif c_type == "grid" and children:
+            cols = max(2, min(4, int(comp.get("columns") or len(children) or 2)))
+            jsx_lines.append(f'{cur_pad}<div className="grid grid-cols-1 sm:grid-cols-{cols} gap-4 w-full">')
+            tw_lines.append(f'{cur_tw_pad}<div class="grid grid-cols-1 sm:grid-cols-{cols} gap-4 w-full">')
+            for child in children:
+                _emit_component(child, cur_pad + "  ", cur_tw_pad + "  ", in_row=True)
+            jsx_lines.append(f'{cur_pad}</div>')
+            tw_lines.append(f'{cur_tw_pad}</div>')
+
+        elif c_type in ("card", "section", "container") and children:
+            jsx_lines.append(f'{cur_pad}<div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">')
+            tw_lines.append(f'{cur_tw_pad}<div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">')
+            for child in children:
+                _emit_component(child, cur_pad + "  ", cur_tw_pad + "  ", in_row=False)
+            jsx_lines.append(f'{cur_pad}</div>')
+            tw_lines.append(f'{cur_tw_pad}</div>')
+
+        elif c_type == "navbar" and children:
+            jsx_lines.append(f'{cur_pad}<nav className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/10 w-full">')
+            tw_lines.append(f'{cur_tw_pad}<nav class="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/10 w-full">')
+            for child in children:
+                _emit_component(child, cur_pad + "  ", cur_tw_pad + "  ", in_row=True)
+            jsx_lines.append(f'{cur_pad}</nav>')
+            tw_lines.append(f'{cur_tw_pad}</nav>')
+
+        # 2b. Row Cluster (side-by-side elements)
+        elif c_type in ["row", "row_cluster"] or children:
             has_checkbox = any((c.get("type") or "").lower() in ["checkbox", "check_box"] for c in children)
-            is_all_buttons = all((c.get("type") or "").lower() in ["button", "btn"] for c in children)
+            is_all_buttons = bool(children) and all((c.get("type") or "").lower() in ["button", "btn"] for c in children)
 
             if is_all_buttons:
-                jsx_lines.append(f'{pad}<div className="flex items-center justify-end gap-3 w-full pt-2">')
-                tw_lines.append(f'  <div class="flex items-center justify-end gap-3 w-full pt-2">')
+                jsx_lines.append(f'{cur_pad}<div className="flex items-center justify-end gap-3 w-full pt-2">')
+                tw_lines.append(f'{cur_tw_pad}<div class="flex items-center justify-end gap-3 w-full pt-2">')
                 for b_idx, child in enumerate(children):
                     btn_text = child.get("text") or "Continue"
                     is_sec = (child.get("variant") == "secondary") or (b_idx < len(children) - 1)
@@ -1545,15 +1634,15 @@ def synthesize_vlm_ast(
                     _append_block(
                         _render_button_markup("className", btn_text, variant=variant, full_width=False),
                         _render_button_markup("class", btn_text, variant=variant, full_width=False),
-                        indent_jsx=child_pad,
-                        indent_tw="    ",
+                        indent_jsx=cur_pad + "  ",
+                        indent_tw=cur_tw_pad + "  ",
                     )
-                jsx_lines.append(f'{pad}</div>')
-                tw_lines.append(f'  </div>')
+                jsx_lines.append(f'{cur_pad}</div>')
+                tw_lines.append(f'{cur_tw_pad}</div>')
 
             elif has_checkbox:
-                jsx_lines.append(f'{pad}<div className="flex items-center justify-between py-1">')
-                tw_lines.append(f'  <div class="flex items-center justify-between py-1">')
+                jsx_lines.append(f'{cur_pad}<div className="flex items-center justify-between py-1">')
+                tw_lines.append(f'{cur_tw_pad}<div class="flex items-center justify-between py-1">')
                 for child in children:
                     ch_type = (child.get("type") or "").lower()
                     if "check" in ch_type:
@@ -1561,8 +1650,8 @@ def synthesize_vlm_ast(
                         _append_block(
                             _render_checkbox_markup("className", label, checked=bool(child.get("checked"))),
                             _render_checkbox_markup("class", label, checked=bool(child.get("checked"))),
-                            indent_jsx=child_pad,
-                            indent_tw="    ",
+                            indent_jsx=cur_pad + "  ",
+                            indent_tw=cur_tw_pad + "  ",
                         )
                     elif "link" in ch_type or "anchor" in ch_type:
                         l_text = child.get("text") or "Forgot Password?"
@@ -1570,38 +1659,37 @@ def synthesize_vlm_ast(
                         _append_block(
                             _render_link_markup("className", l_text, href=href),
                             _render_link_markup("class", l_text, href=href),
-                            indent_jsx=child_pad,
-                            indent_tw="    ",
+                            indent_jsx=cur_pad + "  ",
+                            indent_tw=cur_tw_pad + "  ",
                         )
                     else:
                         txt = child.get("text") or child.get("label") or "Field"
-                        jsx_lines.append(f'{child_pad}<span className="text-xs text-zinc-300">{txt}</span>')
-                        tw_lines.append(f'    <span class="text-xs text-zinc-300">{txt}</span>')
-                jsx_lines.append(f'{pad}</div>')
-                tw_lines.append(f'  </div>')
+                        jsx_lines.append(f'{cur_pad}  <span className="text-xs text-zinc-300">{txt}</span>')
+                        tw_lines.append(f'{cur_tw_pad}  <span class="text-xs text-zinc-300">{txt}</span>')
+                jsx_lines.append(f'{cur_pad}</div>')
+                tw_lines.append(f'{cur_tw_pad}</div>')
 
             else:
-                jsx_lines.append(f'{pad}<div className="flex flex-col sm:flex-row items-center gap-4 w-full">')
-                tw_lines.append(f'  <div class="flex flex-col sm:flex-row items-center gap-4 w-full">')
+                jsx_lines.append(f'{cur_pad}<div className="flex flex-col sm:flex-row items-center gap-4 w-full">')
+                tw_lines.append(f'{cur_tw_pad}<div class="flex flex-col sm:flex-row items-center gap-4 w-full">')
                 for child in children:
-                    input_count += 1
-                    label_text, in_type, placeholder = _resolve_input_fields(
-                        raw_label=child.get("label"),
-                        raw_text=child.get("text"),
-                        raw_placeholder=child.get("placeholder"),
-                        explicit_type=child.get("input_type") or child.get("type"),
-                        count=input_count,
-                    )
-                    _append_block(
-                        _render_textbox_markup("className", label_text, in_type, placeholder, in_row=True),
-                        _render_textbox_markup("class", label_text, in_type, placeholder, in_row=True),
-                        indent_jsx=child_pad,
-                        indent_tw="    ",
-                    )
-                jsx_lines.append(f'{pad}</div>')
-                tw_lines.append(f'  </div>')
+                    _emit_component(child, cur_pad + "  ", cur_tw_pad + "  ", in_row=True)
+                jsx_lines.append(f'{cur_pad}</div>')
+                tw_lines.append(f'{cur_tw_pad}</div>')
 
-        # 3. Text Input (always renders explicit <label> above <input>)
+        # 3. Select dropdown
+        elif "select" in c_type or "drop" in c_type:
+            sel_label = comp.get("label") or comp.get("text") or "Select Option"
+            options = comp.get("options") or [sel_label, "Option 1", "Option 2"]
+            opt_markup = "\n".join(f'    <option value="{o}">{o}</option>' for o in options)
+            _append_block(
+                f'<div className="w-full space-y-1.5">\n  <label className="block text-xs font-medium text-zinc-300">{sel_label}</label>\n  <select className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400">\n{opt_markup}\n  </select>\n</div>',
+                f'<div class="w-full space-y-1.5">\n  <label class="block text-xs font-medium text-zinc-300">{sel_label}</label>\n  <select class="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs">\n{opt_markup}\n  </select>\n</div>',
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
+            )
+
+        # 4. Text Input (always renders explicit <label> above <input>)
         elif "input" in c_type or "text" in c_type:
             input_count += 1
             label_text, in_type, placeholder = _resolve_input_fields(
@@ -1612,20 +1700,24 @@ def synthesize_vlm_ast(
                 count=input_count,
             )
             _append_block(
-                _render_textbox_markup("className", label_text, in_type, placeholder, in_row=False),
-                _render_textbox_markup("class", label_text, in_type, placeholder, in_row=False),
+                _render_textbox_markup("className", label_text, in_type, placeholder, in_row=in_row),
+                _render_textbox_markup("class", label_text, in_type, placeholder, in_row=in_row),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 4. Button (real recognized text)
+        # 5. Button (real recognized text)
         elif "button" in c_type or "btn" in c_type or "submit" in c_type:
             btn_text = comp.get("text") or "Continue"
             variant = comp.get("variant", "primary")
             _append_block(
-                _render_button_markup("className", btn_text, variant=variant, full_width=True),
-                _render_button_markup("class", btn_text, variant=variant, full_width=True),
+                _render_button_markup("className", btn_text, variant=variant, full_width=not in_row),
+                _render_button_markup("class", btn_text, variant=variant, full_width=not in_row),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 5. Footer Link
+        # 6. Footer Link
         elif "footer" in c_type or _is_footer_prompt_text(comp.get("text")):
             _append_block(
                 _render_footer_link_markup(
@@ -1640,30 +1732,39 @@ def synthesize_vlm_ast(
                     highlight_text=comp.get("highlight_text"),
                     href=comp.get("href") or "#signup",
                 ),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 6. CheckBox (standalone)
+        # 7. CheckBox (standalone)
         elif "check" in c_type:
             label = comp.get("label") or comp.get("text") or "Remember me"
             _append_block(
                 _render_checkbox_markup("className", label, checked=bool(comp.get("checked"))),
                 _render_checkbox_markup("class", label, checked=bool(comp.get("checked"))),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 7. Link (standalone)
+        # 8. Link (standalone)
         elif "link" in c_type or "anchor" in c_type:
             l_text = comp.get("text") or "Learn More"
             href = comp.get("href") or "#details"
             _append_block(
                 _render_link_markup("className", l_text, href=href),
                 _render_link_markup("class", l_text, href=href),
+                indent_jsx=cur_pad,
+                indent_tw=cur_tw_pad,
             )
 
-        # 8. Fallback / Paragraph
+        # 9. Fallback / Paragraph
         else:
             p_text = _clean_ocr_text_value(comp.get("text") or comp.get("label")) or "Manage your workspace settings and preferences."
-            jsx_lines.append(f'{pad}<p className="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
-            tw_lines.append(f'  <p class="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
+            jsx_lines.append(f'{cur_pad}<p className="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
+            tw_lines.append(f'{cur_tw_pad}<p class="text-xs text-slate-400 leading-relaxed">{p_text}</p>')
+
+    for comp in components:
+        _emit_component(comp, pad, "  ", in_row=False)
 
     jsx_body = "\n".join(jsx_lines)
     tw_body = "\n".join(tw_lines)
@@ -1672,7 +1773,7 @@ def synthesize_vlm_ast(
         'import React from "react";\n\n'
         f'export default function {comp_name}() {{\n'
         '  return (\n'
-        '    <div className="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
+        f'    <div className="w-full {container_max_w} mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
         f'{jsx_body}\n'
         '    </div>\n'
         '  );\n'
@@ -1680,7 +1781,7 @@ def synthesize_vlm_ast(
     )
 
     tailwind_full = (
-        '<div class="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
+        f'<div class="w-full {container_max_w} mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">\n'
         f'{tw_body}\n'
         '</div>'
     )

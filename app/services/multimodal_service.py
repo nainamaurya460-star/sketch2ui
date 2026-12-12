@@ -4,8 +4,11 @@ Location: app/services/multimodal_service.py
 """
 import os
 import json
+import time
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
+import cv2
+import numpy as np
 import httpx
 from app.core.config import get_gemini_api_key, GEMINI_MODEL
 
@@ -32,29 +35,35 @@ COLOR_MAP = {
 }
 
 SYSTEM_INSTRUCTION = (
-    "You are a Senior UI/UX Designer & Frontend Engineer. Analyze this hand-drawn UI wireframe and "
-    "transform it into a cohesive, realistic, production-ready SaaS interface AST—never raw wireframe skeletons.\n"
-    "Follow these design rules:\n"
-    "1. Detect overall layout intent: set \"page_intent\" to one of \"login\", \"signup\", \"dashboard\", or \"landing\".\n"
-    "2. Semantic image/logo classification: When a sketch contains an \"IMAGE\" box, mountain icon, or emblem at the top "
-    "of a card or form, classify it as {\"type\": \"BrandHeader\", \"context\": \"auth_logo\", \"brand_name\": \"...\"}. "
-    "When a sketch contains a wide image/media block, classify it as {\"type\": \"HeroImage\", \"context\": \"banner\", \"caption\": \"...\"}. "
-    "Never emit raw empty placeholder boxes.\n"
-    "3. Realistic microcopy inference: Pair primary headings with a concise, helpful \"subtitle\" when missing "
-    "(e.g., for \"Welcome Back\", add \"subtitle\": \"Sign in to continue to your account\").\n"
-    "4. Inputs & Labels: Extract every input field with an explicit human-readable \"label\", appropriate \"input_type\" "
-    "(email, password, text, tel, number, search), and realistic \"placeholder\" (never merged OCR text).\n"
-    "5. Side-by-side grouping: Group horizontal elements (such as Remember Me checkbox + Forgot Password link, or "
-    "First Name + Last Name) into a \"row\" object.\n"
-    "6. Footer prompts: Extract bottom account/navigation prompts (e.g., \"Don't have an account? Sign Up\") as "
-    "{\"type\": \"footer_link\", \"text\": \"Don't have an account?\", \"highlight_text\": \"Sign Up\", \"href\": \"#signup\"}.\n"
-    "7. Output strictly valid JSON conforming to the AST Schema. Never invent unrelated placeholder dummy buttons."
+    "You are a Senior UI/UX Designer & Staff Frontend Engineer. Analyze this hand-drawn UI wireframe and "
+    "reconstruct it with high 2D spatial fidelity into both a hierarchical layout AST AND complete, responsive "
+    "React + Tailwind CSS code (`production_jsx`)—never flat or generic wireframe skeletons.\n"
+    "Follow these spatial & design rules:\n"
+    "1. Detect overall layout intent: set \"page_intent\" to one of \"login\", \"signup\", \"dashboard\", \"landing\", or \"form\".\n"
+    "2. Preserve 2D spatial relationships strictly:\n"
+    "   - Elements aligned horizontally on the same visual line (e.g., Remember Me checkbox on left + Forgot Password link on right, "
+    "First Name + Last Name inputs, navbar brand + navigation links, or action button pairs) MUST be grouped into a \"row\" container "
+    "(never stacked vertically).\n"
+    "   - Multi-column cards, KPI metrics, or feature blocks MUST be grouped into a \"grid\" container with \"columns\" (2, 3, or 4).\n"
+    "   - Distinct panels/cards/navbars should use \"card\", \"navbar\", or \"section\" containers with nested \"elements\".\n"
+    "3. Sketch symbol translation:\n"
+    "   - [X] or mountain/image box at the top of an auth card/form -> {\"type\": \"BrandHeader\", \"context\": \"auth_logo\", \"brand_name\": \"...\"}.\n"
+    "   - Wide [X] / mountain media block -> {\"type\": \"HeroImage\", \"context\": \"banner\", \"caption\": \"...\"}.\n"
+    "   - Masked dots / '***' inside an input box -> input_type=\"password\".\n"
+    "   - Downward chevron 'v' inside a box -> {\"type\": \"select\", \"label\": \"...\", \"options\": [...]}.\n"
+    "4. Handwritten labels above inputs MUST bind cleanly as explicit \"label\" attributes on the input object with realistic \"placeholder\" and \"input_type\".\n"
+    "5. Pair primary headings with a concise \"subtitle\" when appropriate, and extract bottom account prompts as \"footer_link\".\n"
+    "6. Also generate \"production_jsx\": a complete, self-contained, responsive React component (`export default function ...()`) "
+    "using modern Tailwind CSS (choose appropriate `max-w-md` for auth/forms or `max-w-5xl`/`max-w-7xl` for dashboards/landing pages, "
+    "clean flex/grid rows matching the 2D sketch, crisp spacing, inline SVG icons, accessible <label> elements, and realistic microcopy).\n"
+    "7. Output strictly valid JSON conforming to the schema. Never wrap the outer JSON in markdown code fences."
 )
 
-JSON_PROMPT = """Analyze this hand-drawn UI wireframe image as a Senior UI/UX Designer & Frontend Engineer and produce a realistic, production-ready SaaS UI Abstract Syntax Tree (AST).
-You must output ONLY valid, parseable JSON matching the following schema:
+JSON_PROMPT = """Analyze this hand-drawn UI wireframe image as a Senior UI/UX Designer & Staff Frontend Engineer.
+Reconstruct its exact 2D layout hierarchy AND generate complete responsive React + Tailwind JSX (`production_jsx`).
+You must output ONLY valid, parseable JSON matching this schema:
 {
-  "page_intent": "login | signup | dashboard | landing",
+  "page_intent": "login | signup | dashboard | landing | form",
   "screen_type": "Authentication | Dashboard | Form | Landing Page",
   "theme": "dark_glassmorphic",
   "screen_meta": {
@@ -107,10 +116,11 @@ You must output ONLY valid, parseable JSON matching the following schema:
       "highlight_text": "Sign Up",
       "href": "#signup"
     }
-  ]
+  ],
+  "production_jsx": "import React from \"react\";\n\nexport default function GeneratedScreen() {\n  return (\n    ...\n  );\n}"
 }
-For wide banner or hero visuals, use {"type": "HeroImage", "context": "banner", "caption": "Product Overview"}.
-Do NOT wrap the output in markdown code blocks. Output purely the JSON object."""
+For multi-column sections use {"type": "grid", "columns": 2, "elements": [...]}. For wide hero visuals use {"type": "HeroImage", "context": "banner", "caption": "Product Overview"}.
+Output purely the JSON object without markdown fences."""
 
 
 class MultimodalVisionService:
@@ -128,8 +138,9 @@ class MultimodalVisionService:
         client: Optional[Any] = None
     ):
         self._explicit_api_key = api_key
-        self.model = model or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+        self.model = model or os.getenv("GEMINI_MODEL") or GEMINI_MODEL or "gemini-3.5-flash-lite"
         self._client = client
+        self.last_metrics: Optional[Dict[str, Any]] = None
         if self._client is None and self.api_key:
             self._init_client()
 
@@ -174,14 +185,54 @@ class MultimodalVisionService:
             return "image/webp"
         return "image/png"
 
+    def enhance_sketch_for_vlm(self, image_bytes: bytes) -> Tuple[bytes, str, bool]:
+        """
+        Pre-VLM lightweight contrast normalization and edge sharpening for low-contrast
+        pencil/paper sketches, preserving original aspect ratio and readable handwritten text.
+        Returns: (bytes_to_send, mime_type, was_enhanced)
+        """
+        orig_mime = self._detect_mime_type(image_bytes)
+        try:
+            nparr = np.frombuffer(image_bytes, np.uint8)
+            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+            if img is None or img.size == 0:
+                return image_bytes, orig_mime, False
+
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            std_dev = float(np.std(gray))
+            p5, p95 = np.percentile(gray, [5, 95])
+            dynamic_range = float(p95 - p5)
+
+            # Skip heavy manipulation if already high-contrast digital/clean ink wireframe
+            if std_dev >= 55.0 and dynamic_range >= 160.0:
+                return image_bytes, orig_mime, False
+
+            # Apply gentle CLAHE on Luminance channel in LAB space + mild unsharp sharpening
+            lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+            l_chan, a_chan, b_chan = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            l_eq = clahe.apply(l_chan)
+
+            blurred = cv2.GaussianBlur(l_eq, (0, 0), sigmaX=1.2)
+            l_sharp = cv2.addWeighted(l_eq, 1.35, blurred, -0.35, 0)
+
+            enhanced_lab = cv2.merge((l_sharp, a_chan, b_chan))
+            enhanced_bgr = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
+
+            ok, encoded = cv2.imencode(".png", enhanced_bgr)
+            if not ok:
+                return image_bytes, orig_mime, False
+            return encoded.tobytes(), "image/png", True
+        except Exception as exc:
+            logger.debug(f"Pre-VLM image enhancement skipped ({type(exc).__name__}): {exc}")
+            return image_bytes, orig_mime, False
+
     def analyze_sketch(self, image_bytes: bytes) -> Dict[str, Any]:
         """
         Multimodal Vision Analysis:
-        Sends hand-drawn sketch to Gemini 2.5 Flash / Claude Vision to parse true UI hierarchy.
-        Returns strict AST JSON dict containing 'components' and 'screen_meta'.
-        Raises ValueError or RuntimeError on configuration/network failure to trigger graceful fallback.
+        Applies lightweight contrast enhancement when needed, sends sketch to Gemini Vision
+        with deterministic config (temperature=0.1, JSON mode) to parse 2D hierarchy + production_jsx.
         """
-        # Dynamically refresh API key from environment if changed
         current_key = (
             self.api_key
             or os.getenv("GEMINI_API_KEY")
@@ -195,13 +246,17 @@ class MultimodalVisionService:
             self.api_key = current_key
             self._init_client()
 
-        mime_type = self._detect_mime_type(image_bytes)
+        prepared_bytes, mime_type, was_enhanced = self.enhance_sketch_for_vlm(image_bytes)
+        if was_enhanced:
+            logger.info("[VLM Preprocess] Applied low-contrast CLAHE + sharpening normalization.")
+
+        start_ts = time.perf_counter()
 
         # 1. Primary path: Google GenAI SDK
         if self._client is not None:
             try:
                 from google.genai import types
-                part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+                part = types.Part.from_bytes(data=prepared_bytes, mime_type=mime_type)
                 config = types.GenerateContentConfig(
                     response_mime_type="application/json",
                     system_instruction=SYSTEM_INSTRUCTION,
@@ -212,15 +267,44 @@ class MultimodalVisionService:
                     contents=[part, JSON_PROMPT],
                     config=config
                 )
+                latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
+                usage = getattr(response, "usage_metadata", None)
+                prompt_tokens = getattr(usage, "prompt_token_count", None) if usage else None
+                output_tokens = getattr(usage, "candidates_token_count", None) if usage else None
+                total_tokens = getattr(usage, "total_token_count", None) if usage else None
+                self.last_metrics = {
+                    "model": self.model,
+                    "path": "sdk",
+                    "latency_ms": latency_ms,
+                    "prompt_tokens": prompt_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                    "image_enhanced": was_enhanced,
+                }
+                logger.info(
+                    f"[VLM Metrics] model={self.model} path=sdk latency_ms={latency_ms} "
+                    f"prompt_tokens={prompt_tokens} output_tokens={output_tokens} "
+                    f"total_tokens={total_tokens} enhanced={was_enhanced}"
+                )
                 raw_text = response.text or ""
                 return self._parse_and_validate_ast(raw_text)
             except Exception as e:
-                logger.warning(f"Google GenAI SDK call failed: {e}. Trying REST API fallback.")
+                latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
+                logger.warning(
+                    f"[VLM SDK Error] model={self.model} latency_ms={latency_ms} "
+                    f"type={type(e).__name__} detail={e}. Trying REST API fallback."
+                )
 
         # 2. Secondary path: Direct Gemini REST HTTP API
-        return self._rest_api_call(current_key, image_bytes, mime_type)
+        return self._rest_api_call(current_key, prepared_bytes, mime_type, was_enhanced=was_enhanced)
 
-    def _rest_api_call(self, api_key: str, image_bytes: bytes, mime_type: str) -> Dict[str, Any]:
+    def _rest_api_call(
+        self,
+        api_key: str,
+        image_bytes: bytes,
+        mime_type: str,
+        was_enhanced: bool = False
+    ) -> Dict[str, Any]:
         """Direct REST fallback to Google Generative Language API via httpx."""
         import base64
         b64_data = base64.b64encode(image_bytes).decode("utf-8")
@@ -249,11 +333,33 @@ class MultimodalVisionService:
             }
         }
 
+        start_ts = time.perf_counter()
         with httpx.Client(timeout=30.0) as client:
             resp = client.post(url, json=payload)
+            latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
             if resp.status_code != 200:
+                logger.error(
+                    f"[VLM REST Error] model={self.model} status={resp.status_code} "
+                    f"latency_ms={latency_ms} body={resp.text[:500]}"
+                )
                 raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
             data = resp.json()
+            usage = data.get("usageMetadata", {})
+            self.last_metrics = {
+                "model": self.model,
+                "path": "rest",
+                "latency_ms": latency_ms,
+                "prompt_tokens": usage.get("promptTokenCount"),
+                "output_tokens": usage.get("candidatesTokenCount"),
+                "total_tokens": usage.get("totalTokenCount"),
+                "image_enhanced": was_enhanced,
+            }
+            logger.info(
+                f"[VLM Metrics] model={self.model} path=rest latency_ms={latency_ms} "
+                f"prompt_tokens={usage.get('promptTokenCount')} "
+                f"output_tokens={usage.get('candidatesTokenCount')} "
+                f"total_tokens={usage.get('totalTokenCount')} enhanced={was_enhanced}"
+            )
             try:
                 raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
             except (KeyError, IndexError) as err:
@@ -317,12 +423,23 @@ class MultimodalVisionService:
         if "theme" not in parsed:
             parsed["theme"] = "dark_glassmorphic"
 
+        if "production_jsx" in parsed and isinstance(parsed["production_jsx"], str):
+            jsx_clean = parsed["production_jsx"].strip()
+            if jsx_clean.startswith("```"):
+                jsx_lines = jsx_clean.splitlines()
+                if jsx_lines and jsx_lines[0].startswith("```"):
+                    jsx_lines = jsx_lines[1:]
+                if jsx_lines and jsx_lines[-1].startswith("```"):
+                    jsx_lines = jsx_lines[:-1]
+                jsx_clean = "\n".join(jsx_lines).strip()
+            parsed["production_jsx"] = jsx_clean or None
+
         return parsed
 
     def ast_to_detected_elements(self, ast_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
-        Converts semantic AST components into backend DetectedElement schema contracts
-        for response consistency across StudioResultView and ComponentInspector.
+        Converts hierarchical AST components (rows, grids, cards, navbars, sections, leaves)
+        into canonical Sketch2UI DetectedElement schema contracts while preserving row_id grouping.
         """
         components = ast_data.get("components", [])
         elements: List[Dict[str, Any]] = []
@@ -330,79 +447,108 @@ class MultimodalVisionService:
         current_y = 40
         card_x = 40
         card_w = 360
+        row_counter = 0
 
-        for comp in components:
+        def _append_node(comp: Dict[str, Any], y_pos: int, x_pos: int, w_val: int, row_id: Optional[str] = None) -> int:
+            nonlocal row_counter
             c_type = (comp.get("type") or "textbox").lower()
+            children = comp.get("elements") or comp.get("children") or []
 
-            # Row cluster with side-by-side elements
-            if c_type in ["row", "row_cluster"] or comp.get("elements"):
-                children = comp.get("elements", [])
+            # Container nodes: row, grid, navbar, card, section
+            if c_type in ["row", "row_cluster", "grid", "navbar"] and children:
+                row_counter += 1
+                group_id = f"row_{row_counter}"
                 num_children = max(1, len(children))
-                col_w = max(50, (card_w - (num_children - 1) * 16) // num_children)
+                cols = int(comp.get("columns") or num_children) if c_type == "grid" else num_children
+                cols = max(1, cols)
+                col_w = max(50, (w_val - (cols - 1) * 16) // cols)
+                max_row_h = 45
 
                 for c_idx, child in enumerate(children):
                     child_type = (child.get("type") or "textbox").lower()
+                    child_children = child.get("elements") or child.get("children") or []
+                    col_idx = c_idx % cols
+                    row_offset = (c_idx // cols) * 60
+                    child_x = x_pos + col_idx * (col_w + 16)
+                    child_y = y_pos + row_offset
+
+                    if child_children:
+                        _append_node(child, child_y, child_x, col_w, row_id=group_id)
+                        max_row_h = max(max_row_h, row_offset + 60)
+                        continue
+
                     canonical_name = self._map_canonical_name(child_type)
-                    child_x = card_x + c_idx * (col_w + 16)
                     child_h = 35 if child_type in ["checkbox", "link"] else 45
+                    max_row_h = max(max_row_h, row_offset + child_h)
 
                     el_dict = {
                         "name": canonical_name,
                         "class_name": canonical_name,
                         "conf": "99%",
-                        "box": [current_y, child_x, current_y + child_h, child_x + col_w],
+                        "box": [child_y, child_x, child_y + child_h, child_x + col_w],
                         "x1": child_x,
-                        "y1": current_y,
+                        "y1": child_y,
                         "x2": child_x + col_w,
-                        "y2": current_y + child_h,
+                        "y2": child_y + child_h,
                         "w": col_w,
                         "h": child_h,
                         "color": COLOR_MAP.get(canonical_name.lower(), "bg-cyan-500"),
-                        "text": child.get("text") or child.get("label"),
-                        "label_above": child.get("label") if child_type in ["text_input", "textbox", "input"] else None,
+                        "text": child.get("text") or child.get("label") or child.get("caption") or child.get("brand_name"),
+                        "label_above": child.get("label") if child_type in ["text_input", "textbox", "input", "select"] else None,
                         "placeholder": child.get("placeholder") or (child.get("text") if child_type in ["text_input", "textbox", "input"] else None),
                         "type": child.get("input_type") or child.get("type"),
-                        "variant": child.get("variant", "primary" if child_type == "button" else None)
+                        "variant": child.get("variant", "primary" if child_type == "button" else None),
+                        "row_id": group_id,
                     }
                     elements.append(el_dict)
 
-                current_y += 55
+                return y_pos + max_row_h + 16
 
+            if c_type in ["card", "section", "container"] and children:
+                next_y = y_pos
+                for child in children:
+                    next_y = _append_node(child, next_y, x_pos, w_val, row_id=row_id)
+                return next_y + 8
+
+            # Leaf node
+            canonical_name = self._map_canonical_name(c_type)
+            if canonical_name == "BrandHeader":
+                el_h, el_w, el_x = 72, 72, x_pos + (w_val - 72) // 2
+            elif canonical_name == "HeroImage":
+                el_h, el_w, el_x = 160, w_val, x_pos
             else:
-                canonical_name = self._map_canonical_name(c_type)
-                if canonical_name == "BrandHeader":
-                    el_h, el_w, el_x = 72, 72, card_x + (card_w - 72) // 2
-                elif canonical_name == "HeroImage":
-                    el_h, el_w, el_x = 160, card_w, card_x
-                else:
-                    el_h = 40 if c_type in ["heading", "checkbox", "link", "footer_link", "footerlink"] else 50
-                    el_w, el_x = card_w, card_x
+                el_h = 40 if c_type in ["heading", "checkbox", "link", "footer_link", "footerlink"] else 50
+                el_w, el_x = w_val, x_pos
 
-                el_dict = {
-                    "name": canonical_name,
-                    "class_name": canonical_name,
-                    "conf": "99%",
-                    "box": [current_y, el_x, current_y + el_h, el_x + el_w],
-                    "x1": el_x,
-                    "y1": current_y,
-                    "x2": el_x + el_w,
-                    "y2": current_y + el_h,
-                    "w": el_w,
-                    "h": el_h,
-                    "color": COLOR_MAP.get(canonical_name.lower(), "bg-cyan-500"),
-                    "text": comp.get("text") or comp.get("label") or comp.get("caption") or comp.get("brand_name"),
-                    "label_above": comp.get("label") if c_type in ["text_input", "textbox", "input"] else None,
-                    "placeholder": comp.get("placeholder") or (comp.get("text") if c_type in ["text_input", "textbox", "input"] else None),
-                    "type": comp.get("input_type") or comp.get("type"),
-                    "variant": comp.get("variant", "primary" if c_type == "button" else None),
-                    "subtitle": comp.get("subtitle"),
-                    "context": comp.get("context"),
-                    "brand_name": comp.get("brand_name"),
-                    "highlight_text": comp.get("highlight_text"),
-                    "href": comp.get("href"),
-                }
-                elements.append(el_dict)
-                current_y += el_h + 16
+            el_dict = {
+                "name": canonical_name,
+                "class_name": canonical_name,
+                "conf": "99%",
+                "box": [y_pos, el_x, y_pos + el_h, el_x + el_w],
+                "x1": el_x,
+                "y1": y_pos,
+                "x2": el_x + el_w,
+                "y2": y_pos + el_h,
+                "w": el_w,
+                "h": el_h,
+                "color": COLOR_MAP.get(canonical_name.lower(), "bg-cyan-500"),
+                "text": comp.get("text") or comp.get("label") or comp.get("caption") or comp.get("brand_name"),
+                "label_above": comp.get("label") if c_type in ["text_input", "textbox", "input", "select"] else None,
+                "placeholder": comp.get("placeholder") or (comp.get("text") if c_type in ["text_input", "textbox", "input"] else None),
+                "type": comp.get("input_type") or comp.get("type"),
+                "variant": comp.get("variant", "primary" if c_type == "button" else None),
+                "subtitle": comp.get("subtitle"),
+                "context": comp.get("context"),
+                "brand_name": comp.get("brand_name"),
+                "highlight_text": comp.get("highlight_text"),
+                "href": comp.get("href"),
+                **({"row_id": row_id} if row_id else {}),
+            }
+            elements.append(el_dict)
+            return y_pos + el_h + 16
+
+        for comp in components:
+            current_y = _append_node(comp, current_y, card_x, card_w)
 
         # Strictly sort elements by top-to-bottom bounding box position: [ymin, xmin, ymax, xmax]
         elements.sort(key=lambda elem: (elem['box'][0], elem['box'][1]))

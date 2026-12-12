@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 # Default SQLite database path inside app/sketch2ui.db
@@ -44,3 +44,12 @@ def init_db():
     import app.models.user  # noqa: F401
     import app.models.project  # noqa: F401
     Base.metadata.create_all(bind=engine)
+
+    # Lightweight schema migration for existing SQLite/Postgres DBs missing guest_session_id
+    inspector = inspect(engine)
+    if "projects" in inspector.get_table_names():
+        existing_cols = {col["name"] for col in inspector.get_columns("projects")}
+        if "guest_session_id" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE projects ADD COLUMN guest_session_id VARCHAR(64)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_guest_session_id ON projects (guest_session_id)"))

@@ -93,7 +93,10 @@ export function saveProject(projectData) {
     framework: projectData.generated_code?.framework || existing?.generated_code?.framework || "React + Tailwind",
     jsx: projectData.generated_code?.jsx || existing?.generated_code?.jsx || "",
     tailwind: projectData.generated_code?.tailwind || existing?.generated_code?.tailwind || "",
-    json: projectData.generated_code?.json || existing?.generated_code?.json || ""
+    json: projectData.generated_code?.json || existing?.generated_code?.json || "",
+    ...(projectData.generated_code?.production_jsx || existing?.generated_code?.production_jsx
+      ? { production_jsx: projectData.generated_code?.production_jsx || existing?.generated_code?.production_jsx }
+      : {})
   };
 
   const name = (
@@ -111,7 +114,11 @@ export function saveProject(projectData) {
     thumbnail,
     elements_count: elementsCount,
     detected_elements: elements,
-    generated_code: generatedCode
+    generated_code: generatedCode,
+    ...(projectData.cloudId || existing?.cloudId ? { cloudId: projectData.cloudId || existing?.cloudId } : {}),
+    ...(projectData.isCloud || existing?.isCloud ? { isCloud: Boolean(projectData.isCloud || existing?.isCloud) } : {}),
+    ...(projectData.engine_used || existing?.engine_used ? { engine_used: projectData.engine_used || existing?.engine_used } : {}),
+    ...(projectData.fallback_reason !== undefined ? { fallback_reason: projectData.fallback_reason } : existing?.fallback_reason !== undefined ? { fallback_reason: existing.fallback_reason } : {})
   };
 
   if (existingIndex >= 0) {

@@ -22,6 +22,7 @@ class ProjectUpdate(BaseModel):
 class ProjectResponse(BaseModel):
     id: str
     user_id: Optional[str] = None
+    guest_session_id: Optional[str] = None
     title: str
     thumbnail_url: Optional[str] = ""
     ast_json: Optional[Any] = None

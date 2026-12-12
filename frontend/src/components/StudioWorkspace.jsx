@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import ProcessingScreen from "./ProcessingScreen";
 import StudioResultView from "./StudioResultView";
 import CameraCaptureModal from "./CameraCaptureModal";
-import { predictSketch, predictSketchAsync, pollJobUntilComplete } from "../services/api";
+import { predictSketch, predictSketchAsync, pollJobUntilComplete, createProject } from "../services/api";
 import { saveProject, fileToDataUrl } from "../services/storage";
+import { useAuth } from "../context/AuthContext";
 
 import {
   Sparkles,
@@ -33,6 +34,7 @@ export default function StudioWorkspace({
   isDemoMode = false,
   initialProject = null,
 }) {
+  const { isAuthenticated, token } = useAuth();
   // --------------------------------------------------
   // STATES
   // --------------------------------------------------
@@ -220,13 +222,29 @@ export default function LoginPage() {
             ? data.elements_count
             : (data.detected_elements?.length || 0),
           detected_elements: data.detected_elements || [],
+          engine_used: data.engine_used,
+          fallback_reason: data.fallback_reason || null,
           generated_code: {
             framework: data.generated_code?.framework || "React + Tailwind",
-            jsx: data.generated_code?.jsx || "",
+            jsx: data.generated_code?.production_jsx || data.generated_code?.jsx || "",
             tailwind: data.generated_code?.tailwind || "",
-            json: data.generated_code?.json || ""
+            json: data.generated_code?.json || "",
+            ...(data.generated_code?.production_jsx ? { production_jsx: data.generated_code.production_jsx } : {})
           }
         };
+
+        // Persist initial cloud project once when authenticated so subsequent edits use PUT
+        if (isAuthenticated && token) {
+          try {
+            const createdCloud = await createProject(newProject, token);
+            if (createdCloud?.id) {
+              newProject.cloudId = createdCloud.id;
+              newProject.isCloud = true;
+            }
+          } catch (cloudErr) {
+            console.warn("[StudioWorkspace] Initial cloud project creation notice:", cloudErr.message);
+          }
+        }
 
         // Auto-save to unified localStorage storage
         const savedProject = saveProject(newProject);

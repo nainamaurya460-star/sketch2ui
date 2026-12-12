@@ -31,5 +31,11 @@ def get_gemini_api_key() -> Optional[str]:
     return None
 
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000")
+ENABLE_LOCAL_CV = os.getenv("ENABLE_LOCAL_CV", "true").strip().lower() == "true"
+
+
+def is_local_cv_enabled() -> bool:
+    """Dynamically checks whether local PyTorch/YOLOv8/EasyOCR CV models are enabled."""
+    return os.getenv("ENABLE_LOCAL_CV", "true").strip().lower() == "true"

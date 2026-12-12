@@ -310,6 +310,83 @@ def test_endpoint_graceful_fallback_on_network_or_api_exception():
     print("  [OK] Network/API exception caught and seamlessly fallen back to local YOLO + OCR pipeline.")
 
 
+def test_pre_vlm_image_enhancement():
+    print("\n--- Test 7: Pre-VLM Low-Contrast Image Enhancement ---")
+    svc = get_multimodal_service()
+
+    # Low-contrast faint pencil sketch on shaded paper (std < 55)
+    faint = np.ones((300, 300, 3), dtype=np.uint8) * 185
+    cv2.rectangle(faint, (40, 40), (260, 100), (155, 155, 155), 2)
+    cv2.putText(faint, "Sign In", (80, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (150, 150, 150), 2)
+    _, faint_buf = cv2.imencode(".png", faint)
+
+    enhanced_bytes, mime, was_enhanced = svc.enhance_sketch_for_vlm(faint_buf.tobytes())
+    assert was_enhanced is True
+    assert mime == "image/png"
+    assert len(enhanced_bytes) > 0
+
+    enh_img = cv2.imdecode(np.frombuffer(enhanced_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+    assert enh_img.shape == (300, 300)
+    assert float(np.std(enh_img)) > float(np.std(cv2.cvtColor(faint, cv2.COLOR_BGR2GRAY)))
+
+    # High-contrast clean digital sketch should remain untouched
+    clean_bytes = _create_synthetic_image_bytes()
+    _, _, was_clean_enhanced = svc.enhance_sketch_for_vlm(clean_bytes)
+    assert was_clean_enhanced is False
+    print("  [OK] Low-contrast pencil sketch enhanced while clean digital wireframes stay untouched.")
+
+
+def test_direct_production_jsx_and_hierarchical_grid():
+    print("\n--- Test 8: Direct VLM production_jsx Priority & Hierarchical Grid AST ---")
+    direct_ast = {
+        "page_intent": "dashboard",
+        "screen_type": "Dashboard",
+        "components": [
+            {
+                "type": "grid",
+                "columns": 2,
+                "elements": [
+                    {"type": "card", "elements": [{"type": "heading", "text": "Revenue", "level": 2}]},
+                    {"type": "card", "elements": [{"type": "heading", "text": "Active Users", "level": 2}]}
+                ]
+            }
+        ],
+        "production_jsx": 'export default function SaaSDashboard() { return (<div className="max-w-5xl mx-auto grid grid-cols-2 gap-6"><div>Revenue</div><div>Users</div></div>); }'
+    }
+
+    img_bytes = _create_synthetic_image_bytes()
+    original_key = os.environ.get("GEMINI_API_KEY")
+    os.environ["GEMINI_API_KEY"] = "mock_test_key_prod_jsx"
+    svc = get_multimodal_service()
+    svc.api_key = "mock_test_key_prod_jsx"
+
+    with patch.object(MultimodalVisionService, "analyze_sketch", return_value=direct_ast):
+        response = client.post(
+            "/api/v1/sketch/predict",
+            files={"file": ("saas_dashboard.png", img_bytes, "image/png")}
+        )
+
+    if original_key is not None:
+        os.environ["GEMINI_API_KEY"] = original_key
+    else:
+        os.environ.pop("GEMINI_API_KEY", None)
+    svc.api_key = original_key
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["engine_used"] == "multimodal_vision"
+    assert "grid-cols-2 gap-6" in data["generated_code"]["jsx"]
+    assert data["generated_code"]["production_jsx"] == data["generated_code"]["jsx"]
+    assert 'class="max-w-5xl mx-auto grid grid-cols-2 gap-6"' in data["generated_code"]["tailwind"]
+
+    # Also verify hierarchical grid fallback when production_jsx is omitted
+    ast_without_prod = {k: v for k, v in direct_ast.items() if k != "production_jsx"}
+    fallback_gen = synthesize_vlm_ast(ast_without_prod, project_name="Metrics")
+    assert "sm:grid-cols-2" in fallback_gen["jsx"]
+    assert "max-w-4xl" in fallback_gen["jsx"]
+    print("  [OK] Direct production_jsx prioritized and hierarchical grid synthesis verified.")
+
+
 if __name__ == "__main__":
     test_vlm_ast_to_jsx_synthesis()
     test_ast_to_detected_elements_conversion()
@@ -317,6 +394,8 @@ if __name__ == "__main__":
     test_endpoint_with_vlm_enabled()
     test_endpoint_graceful_fallback_when_api_key_missing()
     test_endpoint_graceful_fallback_on_network_or_api_exception()
+    test_pre_vlm_image_enhancement()
+    test_direct_production_jsx_and_hierarchical_grid()
     print("\n=======================================================")
-    print("  ALL 6 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!   ")
+    print("  ALL 8 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!   ")
     print("=======================================================")

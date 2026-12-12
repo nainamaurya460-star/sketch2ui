@@ -1,6 +1,26 @@
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 export const TOKEN_STORAGE_KEY = 'sketch2ui_token';
 export const USER_STORAGE_KEY = 'sketch2ui_user';
+export const GUEST_ID_STORAGE_KEY = 'sketch2ui_guest_id';
+
+/**
+ * Generates or retrieves a persistent anonymous guest session ID in localStorage.
+ */
+export function getGuestSessionId() {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    let guestId = localStorage.getItem(GUEST_ID_STORAGE_KEY);
+    if (!guestId) {
+      guestId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `guest_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+      localStorage.setItem(GUEST_ID_STORAGE_KEY, guestId);
+    }
+    return guestId;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Returns current auth token from localStorage if available.
@@ -19,6 +39,18 @@ export function getAuthHeaders(token = null) {
 }
 
 /**
+ * Returns Authorization header when authenticated, or X-Guest-Session-Id when anonymous.
+ */
+export function getProjectHeaders(token = null) {
+  const activeToken = token || getAuthToken();
+  if (activeToken) {
+    return { Authorization: `Bearer ${activeToken}` };
+  }
+  const guestId = getGuestSessionId();
+  return guestId ? { 'X-Guest-Session-Id': guestId } : {};
+}
+
+/**
  * Normalizes an API project model into the client unified project format.
  */
 export function normalizeApiProject(p) {
@@ -26,12 +58,15 @@ export function normalizeApiProject(p) {
   const elements = p.ast_json?.detected_elements || p.ast_json?.elements || [];
   return {
     id: p.id,
+    cloudId: p.id,
     name: p.title || 'Untitled Wireframe',
     createdAt: p.created_at,
     updatedAt: p.updated_at,
     thumbnail: p.thumbnail_url || '',
     elements_count: elements.length || p.ast_json?.elements_count || 0,
     detected_elements: elements,
+    engine_used: p.ast_json?.engine_used || null,
+    fallback_reason: p.ast_json?.fallback_reason || null,
     generated_code: {
       framework: 'React + Tailwind',
       jsx: p.jsx_code || '',
@@ -56,13 +91,30 @@ export function toApiProjectPayload(project) {
     }
   }
 
+  const baseAst = ast && typeof ast === 'object' && !Array.isArray(ast)
+    ? { ...ast }
+    : {
+        detected_elements: project.detected_elements || [],
+        elements_count: project.elements_count || 0
+      };
+
+  if (project.detected_elements && !baseAst.detected_elements) {
+    baseAst.detected_elements = project.detected_elements;
+  }
+  if (typeof project.elements_count === 'number') {
+    baseAst.elements_count = project.elements_count;
+  }
+  if (project.engine_used) {
+    baseAst.engine_used = project.engine_used;
+  }
+  if (project.fallback_reason !== undefined) {
+    baseAst.fallback_reason = project.fallback_reason;
+  }
+
   return {
     title: project.name || project.title || 'Untitled Wireframe',
     thumbnail_url: project.thumbnail || project.preview || '',
-    ast_json: ast || {
-      detected_elements: project.detected_elements || [],
-      elements_count: project.elements_count || 0
-    },
+    ast_json: baseAst,
     jsx_code: project.generated_code?.jsx || project.jsx_code || '',
     tailwind_code: project.generated_code?.tailwind || project.tailwind_code || ''
   };
@@ -333,7 +385,7 @@ export async function fetchCurrentUser(token) {
 export async function fetchProjects(token) {
   const response = await fetch(`${API_BASE_URL}/api/v1/projects`, {
     headers: {
-      ...getAuthHeaders(token)
+      ...getProjectHeaders(token)
     }
   });
 
@@ -354,7 +406,7 @@ export async function createProject(projectData, token) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(token)
+      ...getProjectHeaders(token)
     },
     body: JSON.stringify(payload)
   });
@@ -377,7 +429,7 @@ export async function updateProjectApi(id, projectData, token) {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(token)
+      ...getProjectHeaders(token)
     },
     body: JSON.stringify(payload)
   });
@@ -398,7 +450,7 @@ export async function deleteProjectApi(id, token) {
   const response = await fetch(`${API_BASE_URL}/api/v1/projects/${id}`, {
     method: 'DELETE',
     headers: {
-      ...getAuthHeaders(token)
+      ...getProjectHeaders(token)
     }
   });
 

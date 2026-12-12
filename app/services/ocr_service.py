@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Tuple, Optional
 import cv2
 import numpy as np
 
+from app.core.config import is_local_cv_enabled
 from app.utils.cropper import crop_component
 
 logger = logging.getLogger(__name__)
@@ -48,10 +49,14 @@ class OCRService:
         return cls._instance
 
     def __init__(self, languages: Optional[List[str]] = None, gpu: bool = False):
-        if self._reader is None:
+        if self._reader is None and is_local_cv_enabled():
             self._init_reader(languages=languages or ["en"], gpu=gpu)
 
     def _init_reader(self, languages: List[str], gpu: bool):
+        if not is_local_cv_enabled():
+            logger.info("ENABLE_LOCAL_CV=false: skipping EasyOCR model load.")
+            self._reader = None
+            return
         try:
             import easyocr
             # Singleton EasyOCR reader (CPU mode by default for zero-config portability)

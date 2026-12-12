@@ -18,7 +18,7 @@ from app.services.file_service import (
     MAX_FILE_SIZE,
     MAX_IMAGE_PIXELS
 )
-from app.services.job_service import get_job_queue
+from app.services.job_service import get_job_queue, JobQueueService, JOB_TTL_SECONDS
 
 client = TestClient(app)
 
@@ -202,6 +202,45 @@ query_job_data = res_query_async.json()
 assert "job_id" in query_job_data
 assert query_job_data["status"] in ["queued", "processing"]
 print(f"  [OK] /predict?async=true returned async job ID: {query_job_data['job_id']}")
+
+# ----------------------------------------------------------------------
+# Test 8: Job Queue TTL Expiration Cleanup (JOB_TTL_SECONDS = 1800)
+# ----------------------------------------------------------------------
+print("\n--- Test 8: Job Queue TTL Expiration Cleanup ---")
+assert JOB_TTL_SECONDS == 1800
+ttl_queue = JobQueueService(max_workers=1)
+old_ts = time.time() - (JOB_TTL_SECONDS + 60)
+fresh_ts = time.time() - 30
+
+with ttl_queue._lock:
+    ttl_queue._jobs["expired_completed"] = {
+        "job_id": "expired_completed",
+        "status": "completed",
+        "_finished_ts": old_ts,
+    }
+    ttl_queue._jobs["expired_failed"] = {
+        "job_id": "expired_failed",
+        "status": "failed",
+        "_finished_ts": old_ts,
+    }
+    ttl_queue._jobs["expired_still_processing"] = {
+        "job_id": "expired_still_processing",
+        "status": "processing",
+        "_finished_ts": old_ts,
+    }
+    ttl_queue._jobs["fresh_completed"] = {
+        "job_id": "fresh_completed",
+        "status": "completed",
+        "_finished_ts": fresh_ts,
+    }
+
+new_job = ttl_queue.create_job(file_bytes=valid_png, filename="ttl_trigger.png")
+assert ttl_queue.get_job("expired_completed") is None, "Expired completed job must be purged"
+assert ttl_queue.get_job("expired_failed") is None, "Expired failed job must be purged"
+assert ttl_queue.get_job("expired_still_processing") is not None, "Active processing job must not be purged"
+assert ttl_queue.get_job("fresh_completed") is not None, "Recent completed job within TTL must be retained"
+assert ttl_queue.get_job(new_job["job_id"]) is not None
+print("  [OK] Expired completed/failed jobs (>30m) automatically purged on new job creation")
 
 print("\n" + "=" * 70)
 print("     ALL PHASE B ASYNC JOBS & GUARDRAILS TESTS PASSED!        ")

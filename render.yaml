@@ -9,5 +9,15 @@ services:
     envVars:
       - key: PORT
         value: "8000"
+      - key: ENVIRONMENT
+        value: "production"
+      - key: ENABLE_LOCAL_CV
+        value: "false"
       - key: ALLOWED_ORIGINS
         value: "http://localhost:5173,http://localhost:3000"
+      - key: GEMINI_API_KEY
+        sync: false # Set your Gemini API key in Render dashboard for VLM-first mode
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: JWT_SECRET_KEY
+        generateValue: true # Required strong secret when ENVIRONMENT=production

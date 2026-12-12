@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Sparkles, 
   Plus, 
@@ -26,7 +26,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { saveProject } from '../services/storage';
-import { exportProjectZip, createProject, getAuthToken } from '../services/api';
+import { exportProjectZip, createProject, updateProjectApi, getAuthToken } from '../services/api';
 import ComponentInspector from './ComponentInspector';
 import { generateJsxAndTailwind } from '../utils/astCodeGenerator';
 
@@ -46,10 +46,58 @@ const COLOR_MAP = {
   textbox: 'bg-cyan-500',
 };
 
+function extractRenderableHtmlFromJsx(jsxCode, tailwindHtml) {
+  let body = (tailwindHtml || '').trim();
+  if (!body && jsxCode) {
+    const retMatch = jsxCode.match(/return\s*\(\s*([\s\S]*?)\s*\)\s*;?\s*\}\s*$/);
+    body = retMatch ? retMatch[1] : jsxCode;
+    body = body
+      .replace(/className=/g, 'class=')
+      .replace(/htmlFor=/g, 'for=')
+      .replace(/defaultChecked/g, 'checked')
+      .replace(/strokeWidth=/g, 'stroke-width=')
+      .replace(/strokeLinecap=/g, 'stroke-linecap=')
+      .replace(/strokeLinejoin=/g, 'stroke-linejoin=');
+  }
+  return body
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|\{[^}]*\})/gi, '');
+}
+
+function buildSandboxedPreviewDoc(jsxCode, tailwindHtml) {
+  const safeHtml = extractRenderableHtmlFromJsx(jsxCode, tailwindHtml);
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #08090e;
+        color: #ffffff;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="w-full">${safeHtml}</div>
+  </body>
+</html>`;
+}
+
 export default function StudioResultView({ data, sketchImage, onReset, onNavigate, onProjectUpdated }) {
   const [deviceView, setDeviceView] = useState('desktop');
   const [codeTab, setCodeTab] = useState('jsx');
   const [copied, setCopied] = useState(false);
+  const isVlmEngine = data?.engine_used === 'multimodal_vision';
+  const [previewMode, setPreviewMode] = useState(() => (isVlmEngine && (data?.generated_code?.production_jsx || data?.generated_code?.jsx)) ? 'vlm' : 'inspector');
 
   // Fallback defaults
   const [projectName, setProjectName] = useState(() => {
@@ -57,6 +105,13 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
   });
   const [isEditingName, setIsEditingName] = useState(false);
   const [isSaved, setIsSaved] = useState(() => Boolean(data?.id));
+  const [cloudId, setCloudId] = useState(() => {
+    if (data?.cloudId) return data.cloudId;
+    if (data?.isCloud && data?.id) return data.id;
+    return null;
+  });
+  const cloudIdRef = useRef(cloudId);
+  const pendingCloudCreateRef = useRef(null);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [isExportingZip, setIsExportingZip] = useState(false);
@@ -81,9 +136,12 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
   // Dynamic Synthesized Code State
   const [codeSnippets, setCodeSnippets] = useState(() => {
-    if (data?.generated_code?.jsx) {
+    const preferredJsx = data?.engine_used === 'multimodal_vision'
+      ? (data?.generated_code?.production_jsx || data?.generated_code?.jsx)
+      : data?.generated_code?.jsx;
+    if (preferredJsx) {
       return {
-        jsx: data.generated_code.jsx,
+        jsx: preferredJsx,
         tailwind: data.generated_code.tailwind || '',
         json: data.generated_code.json || JSON.stringify(data.detected_elements || [], null, 2)
       };
@@ -99,6 +157,11 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     if (data?.id) {
       setIsSaved(true);
     }
+    const resolvedCloudId = data?.cloudId || (data?.isCloud ? data?.id : null);
+    setCloudId(resolvedCloudId);
+    cloudIdRef.current = resolvedCloudId;
+    const vlmActive = data?.engine_used === 'multimodal_vision' && Boolean(data?.generated_code?.production_jsx || data?.generated_code?.jsx);
+    setPreviewMode(vlmActive ? 'vlm' : 'inspector');
     if (data?.detected_elements && Array.isArray(data.detected_elements)) {
       const initialized = data.detected_elements.map((el, i) => ({
         ...el,
@@ -107,11 +170,14 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
       setElements(initialized);
       setOriginalElements(JSON.parse(JSON.stringify(data.detected_elements)));
 
-      if (data.generated_code?.jsx) {
+      const preferredJsx = data?.engine_used === 'multimodal_vision'
+        ? (data.generated_code?.production_jsx || data.generated_code?.jsx)
+        : data.generated_code?.jsx;
+      if (preferredJsx) {
         setCodeSnippets({
-          jsx: data.generated_code.jsx,
-          tailwind: data.generated_code.tailwind || '',
-          json: data.generated_code.json || JSON.stringify(initialized, null, 2)
+          jsx: preferredJsx,
+          tailwind: data.generated_code?.tailwind || '',
+          json: data.generated_code?.json || JSON.stringify(initialized, null, 2)
         });
       } else {
         const synthesized = generateJsxAndTailwind(initialized, data.name || data.project_name);
@@ -120,17 +186,21 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     }
   }, [data]);
 
-  // Synchronous Auto-Save Helper
+  // Synchronous Auto-Save Helper (updates existing cloud record in place via PUT)
   const autoSaveCurrentAst = (currentElements, currentCode, currentName) => {
     const nameToUse = (currentName || projectName).trim() || 'Untitled Wireframe';
+    const existingCloudId = cloudIdRef.current || data?.cloudId || (data?.isCloud ? data?.id : null);
     const projectPayload = {
       id: data?.id || `proj_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+      ...(existingCloudId ? { cloudId: existingCloudId, isCloud: true } : {}),
       name: nameToUse,
       createdAt: data?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       thumbnail: sketchImage || data?.thumbnail || data?.preview || '',
       elements_count: currentElements.length,
       detected_elements: currentElements,
+      ...(data?.engine_used ? { engine_used: data.engine_used } : {}),
+      ...(data?.fallback_reason !== undefined ? { fallback_reason: data.fallback_reason } : {}),
       generated_code: {
         framework: 'React + Tailwind',
         jsx: currentCode.jsx,
@@ -140,10 +210,35 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     };
     const saved = saveProject(projectPayload);
     const token = getAuthToken();
-    if (token) {
-      createProject(projectPayload, token).catch((err) =>
-        console.warn('[StudioResultView] Cloud autosync notice:', err.message)
-      );
+    if (token || existingCloudId) {
+      const syncCloud = async () => {
+        try {
+          if (pendingCloudCreateRef.current) {
+            await pendingCloudCreateRef.current;
+          }
+          const targetId = cloudIdRef.current || existingCloudId;
+          if (targetId) {
+            await updateProjectApi(targetId, projectPayload, token);
+          } else if (token) {
+            const createPromise = createProject(projectPayload, token);
+            pendingCloudCreateRef.current = createPromise;
+            const created = await createPromise;
+            pendingCloudCreateRef.current = null;
+            if (created?.id) {
+              cloudIdRef.current = created.id;
+              setCloudId(created.id);
+              const updatedLocal = saveProject({ ...projectPayload, cloudId: created.id, isCloud: true });
+              if (onProjectUpdated) {
+                onProjectUpdated(updatedLocal);
+              }
+            }
+          }
+        } catch (err) {
+          pendingCloudCreateRef.current = null;
+          console.warn('[StudioResultView] Cloud autosync notice:', err.message);
+        }
+      };
+      syncCloud();
     }
     if (onProjectUpdated) {
       onProjectUpdated(saved);
@@ -171,6 +266,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
       const newCode = generateJsxAndTailwind(updated, projectName);
       setCodeSnippets(newCode);
+      setPreviewMode('inspector');
       autoSaveCurrentAst(updated, newCode, projectName);
 
       return updated;
@@ -188,6 +284,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
       const newCode = generateJsxAndTailwind(updated, projectName);
       setCodeSnippets(newCode);
+      setPreviewMode('inspector');
       autoSaveCurrentAst(updated, newCode, projectName);
 
       setToastMessage('Element removed from layout');
@@ -207,8 +304,16 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     setElements(restored);
     setSelectedElementIndex(null);
 
-    const newCode = generateJsxAndTailwind(restored, projectName);
+    const origVlmJsx = isVlmEngine ? (data?.generated_code?.production_jsx || data?.generated_code?.jsx) : null;
+    const newCode = origVlmJsx
+      ? {
+          jsx: origVlmJsx,
+          tailwind: data?.generated_code?.tailwind || '',
+          json: data?.generated_code?.json || JSON.stringify(restored, null, 2),
+        }
+      : generateJsxAndTailwind(restored, projectName);
     setCodeSnippets(newCode);
+    setPreviewMode(origVlmJsx ? 'vlm' : 'inspector');
     autoSaveCurrentAst(restored, newCode, projectName);
 
     setToastMessage('Reverted to original AI detection');
@@ -565,8 +670,28 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
           {/* CENTER: Interactive Sandbox Canvas with Selection Bounds */}
           <div className="lg:col-span-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">Interactive Sandbox</span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">Interactive Sandbox</span>
+                {isVlmEngine && (
+                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/10 text-[10px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode('vlm')}
+                      className={`px-2 py-1 rounded-md transition-all cursor-pointer ${previewMode === 'vlm' ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400 hover:text-white'}`}
+                    >
+                      VLM Render
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode('inspector')}
+                      className={`px-2 py-1 rounded-md transition-all cursor-pointer ${previewMode === 'inspector' ? 'bg-cyan-500/20 text-cyan-300' : 'text-zinc-400 hover:text-white'}`}
+                    >
+                      Inspector
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs">
                 <button 
                   onClick={() => setDeviceView('desktop')}
@@ -603,6 +728,18 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
               </div>
 
               <div className="flex-1 p-6 flex items-center justify-center bg-[#08090e]" onClick={() => setSelectedElementIndex(null)}>
+                {previewMode === 'vlm' && isVlmEngine && codeSnippets.jsx ? (
+                  <div className={`transition-all duration-300 w-full ${
+                    deviceView === 'mobile' ? 'max-w-[320px]' : deviceView === 'tablet' ? 'max-w-[540px]' : 'max-w-full'
+                  }`}>
+                    <iframe
+                      title="VLM High-Fidelity Preview"
+                      sandbox="allow-scripts"
+                      srcDoc={buildSandboxedPreviewDoc(codeSnippets.jsx, codeSnippets.tailwind)}
+                      className="w-full min-h-[460px] rounded-2xl border border-white/10 bg-[#08090e]"
+                    />
+                  </div>
+                ) : (
                 <div className={`transition-all duration-300 w-full ${
                   deviceView === 'mobile' ? 'max-w-[280px]' : deviceView === 'tablet' ? 'max-w-[340px]' : 'max-w-sm'
                 }`}>
@@ -826,14 +963,15 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                     )}
                   </div>
                 </div>
+                )}
               </div>
 
               <div className="px-4 py-2 bg-black/30 border-t border-white/5 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 className="w-3 h-3" />
-                  <span>Deterministic AST Renderer</span>
+                  <span>{previewMode === 'vlm' && isVlmEngine ? 'Gemini VLM High-Fidelity JSX' : 'Deterministic AST Renderer'}</span>
                 </span>
-                <span className="text-zinc-500">Interactive Canvas</span>
+                <span className="text-zinc-500">{previewMode === 'vlm' && isVlmEngine ? 'Live Tailwind Sandbox' : 'Interactive Canvas'}</span>
               </div>
             </div>
           </div>

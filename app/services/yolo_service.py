@@ -3,10 +3,10 @@ import os
 import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional
-from ultralytics import YOLO
 import cv2
 import numpy as np
 
+from app.core.config import is_local_cv_enabled
 from app.services.sahi_service import get_sliced_inference_engine
 
 logger = logging.getLogger(__name__)
@@ -51,14 +51,24 @@ class YOLOv8Classifier:
     _instance: Optional["YOLOv8Classifier"] = None
 
     def __init__(self, model_path: str = DEFAULT_MODEL_PATH):
+        self.model_path = model_path
+        if not is_local_cv_enabled():
+            logger.info("ENABLE_LOCAL_CV=false: skipping PyTorch/YOLOv8 model load.")
+            self.model = None
+            self.enabled = False
+            return
+
         if not os.path.exists(model_path):
             raise FileNotFoundError(f"Model file not found at: {model_path}")
+        from ultralytics import YOLO
         self.model = YOLO(model_path)
-        self.model_path = model_path
+        self.enabled = True
 
     @classmethod
-    def get_instance(cls, model_path: str = DEFAULT_MODEL_PATH) -> "YOLOv8Classifier":
-        if cls._instance is None:
+    def get_instance(cls, model_path: str = DEFAULT_MODEL_PATH) -> Optional["YOLOv8Classifier"]:
+        if not is_local_cv_enabled():
+            return None
+        if cls._instance is None or not getattr(cls._instance, "enabled", False):
             cls._instance = cls(model_path)
         return cls._instance
 
@@ -117,7 +127,7 @@ class YOLOv8Classifier:
           - Preserves standard single-pass latency (<800px) with zero performance blow-up.
           - Runs spatial OCR integration across all resolved boxes when requested or routed via SAHI.
         """
-        if image is None or image.size == 0:
+        if image is None or image.size == 0 or not getattr(self, "enabled", True) or self.model is None:
             return []
 
         # Flexible kwargs support for conf / iou / confidence_threshold / iou_threshold
@@ -254,5 +264,7 @@ class YOLOv8Classifier:
         return legacy_elements
 
 
-def get_yolo_classifier(model_path: str = DEFAULT_MODEL_PATH) -> YOLOv8Classifier:
+def get_yolo_classifier(model_path: str = DEFAULT_MODEL_PATH) -> Optional[YOLOv8Classifier]:
+    if not is_local_cv_enabled():
+        return None
     return YOLOv8Classifier.get_instance(model_path)

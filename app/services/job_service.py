@@ -10,6 +10,7 @@ from typing import Dict, Any, Optional, Callable
 import cv2
 import numpy as np
 
+from app.core.config import is_local_cv_enabled
 from app.services.camera_services import detect_paper_and_warp
 from app.services.yolo_service import get_yolo_classifier
 from app.services.ocr_service import get_ocr_service
@@ -59,6 +60,9 @@ def run_vision_pipeline(
                 progress_callback(35, "Analyzing sketch with Multimodal VLM...", 2.0)
             ast_data = multimodal_service.analyze_sketch(file_bytes)
             generated_code = synthesize_vlm_ast(ast_data, project_name=project_name)
+            # Prioritize direct VLM production_jsx as the primary jsx output when available
+            if isinstance(ast_data, dict) and ast_data.get("production_jsx") and generated_code.get("production_jsx"):
+                generated_code["jsx"] = generated_code["production_jsx"]
             response_elements = multimodal_service.ast_to_detected_elements(ast_data)
             # Strictly sort elements top-to-bottom by bounding box position: [ymin, xmin, ymax, xmax]
             response_elements.sort(key=lambda elem: (elem['box'][0], elem['box'][1]))
@@ -81,6 +85,12 @@ def run_vision_pipeline(
     else:
         fallback_reason = "No Gemini API Key found in environment. Falling back to local YOLO+OCR."
 
+    if not is_local_cv_enabled():
+        raise RuntimeError(
+            f"Local CV fallback is disabled (ENABLE_LOCAL_CV=false) and multimodal vision could not complete. "
+            f"Details: {fallback_reason}"
+        )
+
     # Step A (Perspective Warp)
     if progress_callback:
         progress_callback(25, "Detecting perspective & paper boundaries...", 2.5)
@@ -102,6 +112,10 @@ def run_vision_pipeline(
         progress_callback(50, "Recognizing UI components with YOLOv8...", 1.8)
 
     classifier = get_yolo_classifier()
+    if classifier is None:
+        raise RuntimeError(
+            f"Local CV fallback is disabled or unavailable. Details: {fallback_reason}"
+        )
     detected_elements = classifier.predict_image(active_image, confidence_threshold=0.18, iou=0.45)
 
     if len(detected_elements) == 0 and active_image is not image:
@@ -175,20 +189,48 @@ def run_vision_pipeline(
     }
 
 
+JOB_TTL_SECONDS = 1800
+
+
 class JobQueueService:
     """
     Thread-safe in-memory task runner managing inference concurrency,
-    job status polling, and background thread execution.
+    job status polling, TTL cleanup, and background thread execution.
     """
-    def __init__(self, max_workers: int = 2):
+    def __init__(self, max_workers: int = 2, ttl_seconds: int = JOB_TTL_SECONDS):
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.RLock()
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="sketch_worker")
+        self.ttl_seconds = ttl_seconds
+
+    def purge_expired_jobs(self, now_ts: Optional[float] = None) -> int:
+        """Removes completed/failed jobs older than ttl_seconds to prevent unbounded RAM growth."""
+        current_ts = now_ts if now_ts is not None else time.time()
+        expired_ids = []
+
+        with self._lock:
+            for jid, record in self._jobs.items():
+                if record.get("status") not in ("completed", "failed"):
+                    continue
+                finished_ts = record.get("_finished_ts")
+                if finished_ts is None and record.get("updated_at"):
+                    try:
+                        finished_ts = datetime.fromisoformat(record["updated_at"]).timestamp()
+                    except Exception:
+                        finished_ts = None
+                if finished_ts is not None and (current_ts - finished_ts) >= self.ttl_seconds:
+                    expired_ids.append(jid)
+
+            for jid in expired_ids:
+                self._jobs.pop(jid, None)
+
+        return len(expired_ids)
 
     def create_job(self, file_bytes: bytes, filename: Optional[str] = None) -> Dict[str, Any]:
-        """Creates and enqueues an asynchronous inference job."""
+        """Purges expired jobs, then creates and enqueues an asynchronous inference job."""
         job_id = str(uuid.uuid4())
-        now = datetime.utcnow().isoformat()
+        now_dt = datetime.utcnow()
+        now = now_dt.isoformat()
 
         job_record = {
             "job_id": job_id,
@@ -198,12 +240,14 @@ class JobQueueService:
             "estimated_remaining_seconds": 3.5,
             "created_at": now,
             "updated_at": now,
+            "_finished_ts": None,
             "result": None,
             "error": None,
             "error_id": None
         }
 
         with self._lock:
+            self.purge_expired_jobs()
             self._jobs[job_id] = job_record
 
         # Dispatch execution to background worker pool
@@ -237,6 +281,7 @@ class JobQueueService:
                     self._jobs[job_id]["estimated_remaining_seconds"] = 0.0
                     self._jobs[job_id]["result"] = result
                     self._jobs[job_id]["updated_at"] = datetime.utcnow().isoformat()
+                    self._jobs[job_id]["_finished_ts"] = time.time()
 
         except Exception as exc:
             error_id = str(uuid.uuid4())
@@ -250,17 +295,30 @@ class JobQueueService:
                     self._jobs[job_id]["error"] = f"Inference processing failed. Reference ID: {error_id}"
                     self._jobs[job_id]["error_id"] = error_id
                     self._jobs[job_id]["updated_at"] = datetime.utcnow().isoformat()
+                    self._jobs[job_id]["_finished_ts"] = time.time()
 
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Returns a copy of the job record, or None if not found."""
         with self._lock:
             job = self._jobs.get(job_id)
-            return dict(job) if job else None
+            if not job:
+                return None
+            copy = dict(job)
+            copy.pop("_finished_ts", None)
+            return copy
 
     def list_jobs(self) -> Dict[str, Dict[str, Any]]:
         """Returns snapshot of all active jobs."""
         with self._lock:
-            return {k: dict(v) for k, v in self._jobs.items()}
+            snapshot = {}
+            for k, v in self._jobs.items():
+                copy = dict(v)
+                copy.pop("_finished_ts", None)
+                snapshot[k] = copy
+            return snapshot
+
+
+JobManager = JobQueueService
 
 
 # Singleton job queue instance

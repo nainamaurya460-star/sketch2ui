@@ -10,6 +10,7 @@ class Project(Base):
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    guest_session_id = Column(String(64), nullable=True, index=True)
     title = Column(String(255), nullable=False, default="Untitled Wireframe")
     thumbnail_url = Column(Text, nullable=True, default="")
     ast_json = Column(JSON, nullable=True)

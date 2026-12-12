@@ -1,6 +1,6 @@
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -14,14 +14,50 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/projects", tags=["Projects"])
 
 
+def _normalize_guest_session_id(x_guest_session_id: Optional[str]) -> Optional[str]:
+    if x_guest_session_id and x_guest_session_id.strip():
+        return x_guest_session_id.strip()
+    return None
+
+
+def _authorize_project_access(
+    project: Project,
+    current_user: Optional[User],
+    guest_id: Optional[str],
+    action: str = "access",
+) -> None:
+    """Enforces strict tenant isolation for both authenticated users and guest sessions."""
+    if project.user_id is not None:
+        if not current_user or current_user.id != project.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied to {action} this project",
+            )
+        return
+
+    if project.guest_session_id is not None:
+        if not guest_id or guest_id != project.guest_session_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied to {action} this project",
+            )
+    elif guest_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied to {action} this project",
+        )
+
+
 @router.get("", response_model=List[ProjectResponse])
 def list_projects(
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    x_guest_session_id: Optional[str] = Header(default=None, alias="X-Guest-Session-Id"),
 ):
     """
     Returns list of projects belonging to the current user.
-    If unauthenticated (Guest Mode), returns unassigned guest projects.
+    If unauthenticated (Guest Mode), returns only projects matching X-Guest-Session-Id,
+    or [] if no guest session header is supplied.
     """
     if current_user:
         projects = (
@@ -31,9 +67,12 @@ def list_projects(
             .all()
         )
     else:
+        guest_id = _normalize_guest_session_id(x_guest_session_id)
+        if not guest_id:
+            return []
         projects = (
             db.query(Project)
-            .filter(Project.user_id.is_(None))
+            .filter(Project.user_id.is_(None), Project.guest_session_id == guest_id)
             .order_by(Project.updated_at.desc())
             .all()
         )
@@ -44,15 +83,18 @@ def list_projects(
 def create_project(
     payload: ProjectCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    x_guest_session_id: Optional[str] = Header(default=None, alias="X-Guest-Session-Id"),
 ):
     """
     Creates a new project record.
-    Associates with authenticated user if logged in, or leaves user_id=None for Guest Mode.
+    Associates with authenticated user if logged in, or scopes to X-Guest-Session-Id in Guest Mode.
     """
     user_id = current_user.id if current_user else None
+    guest_id = None if current_user else _normalize_guest_session_id(x_guest_session_id)
     new_project = Project(
         user_id=user_id,
+        guest_session_id=guest_id,
         title=payload.title or "Untitled Wireframe",
         thumbnail_url=payload.thumbnail_url or "",
         ast_json=payload.ast_json,
@@ -69,10 +111,11 @@ def create_project(
 def get_project(
     project_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    x_guest_session_id: Optional[str] = Header(default=None, alias="X-Guest-Session-Id"),
 ):
     """
-    Retrieves a single project by ID with tenant isolation checks.
+    Retrieves a single project by ID with tenant and guest session isolation checks.
     """
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
@@ -81,13 +124,8 @@ def get_project(
             detail=f"Project with ID '{project_id}' not found"
         )
 
-    # Tenant isolation guardrail
-    if project.user_id is not None:
-        if not current_user or current_user.id != project.user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied to this project"
-            )
+    guest_id = _normalize_guest_session_id(x_guest_session_id)
+    _authorize_project_access(project, current_user, guest_id, action="access")
 
     return project
 
@@ -97,10 +135,11 @@ def update_project(
     project_id: str,
     payload: ProjectUpdate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    x_guest_session_id: Optional[str] = Header(default=None, alias="X-Guest-Session-Id"),
 ):
     """
-    Updates an existing project record.
+    Updates an existing project record with tenant and guest session isolation checks.
     """
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
@@ -109,13 +148,8 @@ def update_project(
             detail=f"Project with ID '{project_id}' not found"
         )
 
-    # Tenant isolation guardrail
-    if project.user_id is not None:
-        if not current_user or current_user.id != project.user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied to modify this project"
-            )
+    guest_id = _normalize_guest_session_id(x_guest_session_id)
+    _authorize_project_access(project, current_user, guest_id, action="modify")
 
     if payload.title is not None:
         project.title = payload.title
@@ -137,10 +171,11 @@ def update_project(
 def delete_project(
     project_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    x_guest_session_id: Optional[str] = Header(default=None, alias="X-Guest-Session-Id"),
 ):
     """
-    Deletes an existing project record with tenant validation.
+    Deletes an existing project record with tenant and guest session validation.
     """
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
@@ -149,13 +184,8 @@ def delete_project(
             detail=f"Project with ID '{project_id}' not found"
         )
 
-    # Tenant isolation guardrail
-    if project.user_id is not None:
-        if not current_user or current_user.id != project.user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied to delete this project"
-            )
+    guest_id = _normalize_guest_session_id(x_guest_session_id)
+    _authorize_project_access(project, current_user, guest_id, action="delete")
 
     db.delete(project)
     db.commit()

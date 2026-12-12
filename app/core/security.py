@@ -12,7 +12,22 @@ from app.core.database import get_db
 from app.models.user import User
 
 # Configuration & Defaults
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "sketch2ui-super-secret-jwt-key-2026-production")
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+_DEFAULT_DEV_JWT_SECRET = "sketch2ui-super-secret-jwt-key-2026-production"
+_raw_jwt_secret = os.getenv("JWT_SECRET_KEY")
+
+if ENVIRONMENT == "production" and (
+    not _raw_jwt_secret
+    or not _raw_jwt_secret.strip()
+    or _raw_jwt_secret.strip() == _DEFAULT_DEV_JWT_SECRET
+):
+    raise RuntimeError("JWT_SECRET_KEY must be set to a strong secret in production")
+
+JWT_SECRET_KEY = (
+    _raw_jwt_secret.strip()
+    if _raw_jwt_secret and _raw_jwt_secret.strip()
+    else _DEFAULT_DEV_JWT_SECRET
+)
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24 Hours
 

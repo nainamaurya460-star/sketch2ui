@@ -32,12 +32,20 @@ class DetectedElement(BaseModel):
     placeholder: Optional[str] = None
     class_name: Optional[str] = None
     variant: Optional[str] = None
+    type: Optional[str] = None
+    row_id: Optional[str] = None
+    subtitle: Optional[str] = None
+    context: Optional[str] = None
+    brand_name: Optional[str] = None
+    highlight_text: Optional[str] = None
+    href: Optional[str] = None
 
 class GeneratedCode(BaseModel):
     framework: str = "React + Tailwind"
     jsx: str
     tailwind: str
     json_data: str = Field(alias="json", serialization_alias="json")
+    production_jsx: Optional[str] = None
 
     model_config = {
         "populate_by_name": True

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import List, Optional, Union
 import cv2
 import numpy as np
-from fastapi import APIRouter, UploadFile, File, HTTPException, Request, Query, status
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request, Query, status
 from fastapi.responses import StreamingResponse
 
 from app.core.limiter import limiter
@@ -15,11 +15,14 @@ from app.services.file_service import (
 from app.services.cv_engine import preprocess_sketch
 from app.services.export_service import generate_project_zip, sanitize_project_name
 from app.services.job_service import get_job_queue, run_vision_pipeline
+from app.services.multimodal_service import get_multimodal_service, normalize_theme
 from app.schemas.sketch import (
     SketchPredictResponse,
     ExportZipRequest,
     JobCreateResponse,
-    JobStatusResponse
+    JobStatusResponse,
+    RefineUiRequest,
+    RefineUiResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,7 +48,9 @@ ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 async def predict_sketch(
     request: Request,
     file: UploadFile = File(...),
-    is_async: bool = Query(False, alias="async")
+    is_async: bool = Query(False, alias="async"),
+    theme_query: Optional[str] = Query(None, alias="theme"),
+    theme_form: Optional[str] = Form(None, alias="theme")
 ):
     """
     End-to-End Prediction Endpoint:
@@ -53,6 +58,7 @@ async def predict_sketch(
       2. If ?async=true: returns an asynchronous job ID for polling.
       3. If ?async=false (default): executes synchronous inference and returns production code.
     """
+    active_theme = normalize_theme(theme_form or theme_query)
     content_type = (file.content_type or "").lower()
     ext = Path(file.filename or "").suffix.lower()
 
@@ -72,7 +78,7 @@ async def predict_sketch(
 
     # Branch 1: Asynchronous Job Enqueue
     if is_async:
-        job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename)
+        job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
         return JobCreateResponse(
             job_id=job["job_id"],
             status=job["status"],
@@ -81,7 +87,7 @@ async def predict_sketch(
 
     # Branch 2: Instant Synchronous Return
     try:
-        result = run_vision_pipeline(file_bytes=safe_bytes, filename=safe_filename)
+        result = run_vision_pipeline(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
         return result
     except Exception as exc:
         raise clean_error_response(exc, context="Sketch vision pipeline")
@@ -93,11 +99,17 @@ async def predict_sketch(
     status_code=status.HTTP_202_ACCEPTED
 )
 @limiter.limit("20/minute")
-async def predict_sketch_async(request: Request, file: UploadFile = File(...)):
+async def predict_sketch_async(
+    request: Request,
+    file: UploadFile = File(...),
+    theme_query: Optional[str] = Query(None, alias="theme"),
+    theme_form: Optional[str] = Form(None, alias="theme")
+):
     """
     Dedicated Asynchronous Inference Dispatcher:
       Validates upload safety guardrails and returns a tracking job ID.
     """
+    active_theme = normalize_theme(theme_form or theme_query)
     content_type = (file.content_type or "").lower()
     ext = Path(file.filename or "").suffix.lower()
 
@@ -113,7 +125,7 @@ async def predict_sketch_async(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to read uploaded file: {str(exc)}")
 
     safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
-    job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename)
+    job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
 
     return JobCreateResponse(
         job_id=job["job_id"],
@@ -216,3 +228,35 @@ async def export_project_zip(request: Request, payload: ExportZipRequest):
             "Access-Control-Expose-Headers": "Content-Disposition"
         }
     )
+
+
+@router.post(
+    "/refine",
+    response_model=RefineUiResponse,
+    status_code=status.HTTP_200_OK
+)
+@limiter.limit("30/minute")
+async def refine_sketch_ui(request: Request, payload: RefineUiRequest):
+    """
+    Iterative AI UI Refinement Endpoint:
+      Modifies existing React + Tailwind JSX according to natural-language instructions
+      and the selected theme palette.
+    """
+    if not payload.current_jsx or not payload.current_jsx.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="current_jsx cannot be empty.")
+    if not payload.instruction or not payload.instruction.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="instruction cannot be empty.")
+
+    active_theme = normalize_theme(payload.theme)
+    multimodal_service = get_multimodal_service()
+    try:
+        refined_jsx = multimodal_service.refine_ui_code(
+            current_jsx=payload.current_jsx,
+            instruction=payload.instruction,
+            theme=active_theme,
+        )
+        return RefineUiResponse(jsx_code=refined_jsx)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        raise clean_error_response(exc, context="Sketch UI refinement")

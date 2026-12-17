@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 def run_vision_pipeline(
     file_bytes: bytes,
     filename: Optional[str] = None,
-    progress_callback: Optional[Callable[[int, str, float], None]] = None
+    progress_callback: Optional[Callable[[int, str, float], None]] = None,
+    theme: str = "modern_dark"
 ) -> Dict[str, Any]:
     """
     Executes the full end-to-end vision pipeline:
@@ -54,12 +55,13 @@ def run_vision_pipeline(
     # Phase 2: Hybrid Multimodal Vision Reasoning Engine
     multimodal_service = get_multimodal_service()
     fallback_reason: Optional[str] = None
+    active_theme = theme or "modern_dark"
     if multimodal_service.is_available():
         try:
             if progress_callback:
                 progress_callback(35, "Analyzing sketch with Multimodal VLM...", 2.0)
-            ast_data = multimodal_service.analyze_sketch(file_bytes)
-            generated_code = synthesize_vlm_ast(ast_data, project_name=project_name)
+            ast_data = multimodal_service.analyze_sketch(file_bytes, theme=active_theme)
+            generated_code = synthesize_vlm_ast(ast_data, project_name=project_name, theme=active_theme)
             # Prioritize direct VLM production_jsx as the primary jsx output when available
             if isinstance(ast_data, dict) and ast_data.get("production_jsx") and generated_code.get("production_jsx"):
                 generated_code["jsx"] = generated_code["production_jsx"]
@@ -71,6 +73,7 @@ def run_vision_pipeline(
             return {
                 "status": "success",
                 "project_name": project_name,
+                "theme": active_theme,
                 "elements_count": len(response_elements),
                 "detected_elements": response_elements,
                 "generated_code": generated_code,
@@ -78,12 +81,16 @@ def run_vision_pipeline(
                 "fallback_reason": None
             }
         except Exception as e:
-            fallback_reason = f"Multimodal vision inference failed: {str(e)}"
-            logger.warning(
-                f"Multimodal vision inference failed: {e}. Gracefully falling back to local YOLO + OCR pipeline."
+            fallback_reason = f"Multimodal vision inference failed ({type(e).__name__}): {str(e)}"
+            logger.error(
+                f"[Local CV Fallback] {fallback_reason}. Falling back to local YOLO + OCR pipeline.",
+                exc_info=True
             )
+            print(f"[Local CV Fallback ERROR] {fallback_reason}", flush=True)
     else:
         fallback_reason = "No Gemini API Key found in environment. Falling back to local YOLO+OCR."
+        logger.warning(f"[Local CV Fallback] {fallback_reason}")
+        print(f"[Local CV Fallback] {fallback_reason}", flush=True)
 
     if not is_local_cv_enabled():
         raise RuntimeError(
@@ -151,7 +158,7 @@ def run_vision_pipeline(
     if progress_callback:
         progress_callback(90, "Synthesizing React & Tailwind production code...", 0.4)
 
-    generated_code = synthesize_layout_code(detected_elements, project_name=project_name)
+    generated_code = synthesize_layout_code(detected_elements, project_name=project_name, theme=active_theme)
 
     response_elements = []
     for item in detected_elements:
@@ -181,6 +188,7 @@ def run_vision_pipeline(
     return {
         "status": "success",
         "project_name": project_name,
+        "theme": active_theme,
         "elements_count": len(response_elements),
         "detected_elements": response_elements,
         "generated_code": generated_code,
@@ -226,7 +234,7 @@ class JobQueueService:
 
         return len(expired_ids)
 
-    def create_job(self, file_bytes: bytes, filename: Optional[str] = None) -> Dict[str, Any]:
+    def create_job(self, file_bytes: bytes, filename: Optional[str] = None, theme: str = "modern_dark") -> Dict[str, Any]:
         """Purges expired jobs, then creates and enqueues an asynchronous inference job."""
         job_id = str(uuid.uuid4())
         now_dt = datetime.utcnow()
@@ -251,10 +259,10 @@ class JobQueueService:
             self._jobs[job_id] = job_record
 
         # Dispatch execution to background worker pool
-        self._executor.submit(self._worker_execute, job_id, file_bytes, filename)
+        self._executor.submit(self._worker_execute, job_id, file_bytes, filename, theme)
         return job_record
 
-    def _worker_execute(self, job_id: str, file_bytes: bytes, filename: Optional[str]):
+    def _worker_execute(self, job_id: str, file_bytes: bytes, filename: Optional[str], theme: str = "modern_dark"):
         """Background thread worker running the pipeline and updating state."""
         def update_progress(pct: int, step_desc: str, remaining_sec: float = 0.0):
             with self._lock:
@@ -271,7 +279,8 @@ class JobQueueService:
             result = run_vision_pipeline(
                 file_bytes=file_bytes,
                 filename=filename,
-                progress_callback=update_progress
+                progress_callback=update_progress,
+                theme=theme
             )
             with self._lock:
                 if job_id in self._jobs:

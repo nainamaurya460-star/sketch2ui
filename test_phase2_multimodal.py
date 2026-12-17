@@ -99,7 +99,9 @@ def test_vlm_ast_to_jsx_synthesis():
     assert 'focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400' in jsx
 
     assert '<label className="block text-xs font-medium text-zinc-300">Password</label>' in jsx
-    assert 'type="password"' in jsx
+    assert 'useState' in jsx
+    assert 'showPassword' in jsx
+    assert 'type={showPassword ? "text" : "password"}' in jsx
     assert 'placeholder="••••••••"' in jsx
 
     # Checkbox + Link row assertion
@@ -240,7 +242,8 @@ def test_endpoint_with_vlm_enabled():
 
     jsx = data["generated_code"]["jsx"]
     assert '<input type="email"' in jsx
-    assert '<input type="password"' in jsx
+    assert 'showPassword' in jsx
+    assert 'type={showPassword ? "text" : "password"}' in jsx
     assert ">SIGN IN</button>" in jsx
     print("  [OK] predict endpoint successfully routed to Multimodal Vision reasoning engine.")
 
@@ -387,6 +390,84 @@ def test_direct_production_jsx_and_hierarchical_grid():
     print("  [OK] Direct production_jsx prioritized and hierarchical grid synthesis verified.")
 
 
+def test_themes_zero_placeholders_and_refine_endpoint():
+    print("\n--- Test 9: Multi-Theme Synthesis, Zero Placeholders & /refine Endpoint ---")
+    from app.services.heuristic_service import synthesize_layout_code
+
+    elements = [
+        {"name": "Heading", "conf": "95%", "text": "Workspace Access", "box": [20, 40, 60, 360]},
+        {"name": "TextBox", "conf": "95%", "text": "", "box": [80, 40, 125, 360]},
+        {"name": "TextBox", "conf": "95%", "label_above": "Password", "box": [140, 40, 185, 360]},
+        {"name": "Button", "conf": "95%", "text": "Action Button", "box": [205, 40, 250, 200]},
+    ]
+
+    for theme_name, expected_cls in [
+        ("modern_dark", "bg-[#111827]/90"),
+        ("clean_light", "bg-white border border-slate-100"),
+        ("vibrant_brand", "from-violet-600 via-fuchsia-500 to-orange-400"),
+    ]:
+        out = synthesize_layout_code(elements, project_name="Workspace", theme=theme_name)
+        jsx = out["jsx"]
+        assert expected_cls in jsx, f"Expected theme class '{expected_cls}' for theme '{theme_name}'"
+        assert "useState" in jsx
+        assert "showPassword" in jsx
+        assert "<svg" in jsx
+        for banned in ["Action Button", "Button 1", "Button 2", "Image Asset", "you@example.com"]:
+            assert banned not in jsx, f"Banned placeholder '{banned}' found in generated JSX"
+
+    # Verify VLM prompts do not leak light-mode bg-white into modern_dark
+    svc = get_multimodal_service()
+    dark_prompt = svc._build_json_prompt("modern_dark")
+    assert "bg-[#111827]/90" in dark_prompt
+    assert "NEVER bg-white" in dark_prompt
+    vibrant_prompt = svc._build_json_prompt("vibrant_brand")
+    assert "from-violet-600 via-fuchsia-500 to-orange-400" in vibrant_prompt
+
+    refined_sample = (
+        'import React, { useState } from "react";\n'
+        'export default function Workspace() {\n'
+        '  const [email, setEmail] = useState("");\n'
+        '  return <div className="bg-white border border-slate-200 p-6"><button>Continue with Google</button></div>;\n'
+        '}'
+    )
+    with patch.object(MultimodalVisionService, "refine_ui_code", return_value=refined_sample):
+        resp = client.post(
+            "/api/v1/sketch/refine",
+            json={
+                "current_jsx": "export default function Workspace() { return <div />; }",
+                "instruction": "Make it light mode and add a Google login button",
+                "theme": "clean_light",
+            },
+        )
+    assert resp.status_code == 200, f"Expected 200 from /refine, got {resp.status_code}: {resp.text}"
+    assert "Continue with Google" in resp.json()["jsx_code"]
+
+    # Verify _extract_tailwind_from_jsx strips all React preamble even with apostrophes and bottom export
+    from app.services.heuristic_service import _extract_tailwind_from_jsx
+    tricky_jsx = (
+        'import React, { useState } from "react";\n\n'
+        'function AuthScreen() {\n'
+        '  const [email, setEmail] = useState("");\n'
+        '  const [showPassword, setShowPassword] = useState(false);\n'
+        '  return (\n'
+        '    <div className="max-w-md w-full bg-white rounded-2xl p-8">\n'
+        '      <input type={showPassword ? "text" : "password"} value={email} onChange={(e) => setEmail(e.target.value)} />\n'
+        '      <p>Don\'t have an account? <a href="#signup">Sign Up</a></p>\n'
+        '    </div>\n'
+        '  );\n'
+        '}\n\n'
+        'export default AuthScreen;\n'
+    )
+    extracted = _extract_tailwind_from_jsx(tricky_jsx)
+    assert extracted.startswith("<div class="), f"Expected extracted HTML to start with '<div class=', got: {extracted[:80]}"
+    assert "import React" not in extracted
+    assert "export default" not in extracted
+    assert "useState" not in extracted
+    assert "return (" not in extracted
+    assert "Don't have an account?" in extracted
+    print("  [OK] Multi-theme synthesis, zero-placeholder guards, /refine endpoint, and preamble stripping verified.")
+
+
 if __name__ == "__main__":
     test_vlm_ast_to_jsx_synthesis()
     test_ast_to_detected_elements_conversion()
@@ -396,6 +477,7 @@ if __name__ == "__main__":
     test_endpoint_graceful_fallback_on_network_or_api_exception()
     test_pre_vlm_image_enhancement()
     test_direct_production_jsx_and_hierarchical_grid()
+    test_themes_zero_placeholders_and_refine_endpoint()
     print("\n=======================================================")
-    print("  ALL 8 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!   ")
+    print("  ALL 9 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!   ")
     print("=======================================================")

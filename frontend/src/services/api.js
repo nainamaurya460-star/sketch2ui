@@ -65,6 +65,7 @@ export function normalizeApiProject(p) {
     thumbnail: p.thumbnail_url || '',
     elements_count: elements.length || p.ast_json?.elements_count || 0,
     detected_elements: elements,
+    theme: p.ast_json?.theme || 'modern_dark',
     engine_used: p.ast_json?.engine_used || null,
     fallback_reason: p.ast_json?.fallback_reason || null,
     generated_code: {
@@ -107,6 +108,9 @@ export function toApiProjectPayload(project) {
   if (project.engine_used) {
     baseAst.engine_used = project.engine_used;
   }
+  if (project.theme) {
+    baseAst.theme = project.theme;
+  }
   if (project.fallback_reason !== undefined) {
     baseAst.fallback_reason = project.fallback_reason;
   }
@@ -128,9 +132,10 @@ export function toApiProjectPayload(project) {
  * Predicts UI components from an uploaded sketch file synchronously.
  * Hits real FastAPI endpoint: POST ${API_BASE_URL}/api/v1/sketch/predict
  */
-export async function predictSketch(file) {
+export async function predictSketch(file, theme = 'modern_dark') {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('theme', theme || 'modern_dark');
 
   let response;
   try {
@@ -170,9 +175,10 @@ export async function predictSketch(file) {
  * Dispatches an asynchronous inference job to the backend.
  * Hits POST ${API_BASE_URL}/api/v1/sketch/predict-async
  */
-export async function predictSketchAsync(file) {
+export async function predictSketchAsync(file, theme = 'modern_dark') {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('theme', theme || 'modern_dark');
 
   let response;
   try {
@@ -319,6 +325,43 @@ export async function exportProjectZip(projectName, jsxCode) {
   window.URL.revokeObjectURL(blobUrl);
 
   return { success: true, filename };
+}
+
+/**
+ * Iteratively refines generated React + Tailwind JSX via AI natural-language instruction.
+ * Hits POST ${API_BASE_URL}/api/v1/sketch/refine
+ */
+export async function refineUiCode(currentJsx, instruction, theme = 'modern_dark') {
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1/sketch/refine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({
+        current_jsx: currentJsx,
+        instruction,
+        theme: theme || 'modern_dark',
+      }),
+    });
+  } catch {
+    throw new Error(`Cannot connect to AI refinement endpoint (${API_BASE_URL}). Please verify that the FastAPI backend server is running.`);
+  }
+
+  if (!response.ok) {
+    let errorDetail = `HTTP ${response.status} ${response.statusText}`;
+    try {
+      const errJson = await response.json();
+      if (errJson && errJson.detail) errorDetail = errJson.detail;
+    } catch {
+      // Fallback
+    }
+    throw new Error(errorDetail);
+  }
+
+  return await response.json();
 }
 
 /* =========================================================================

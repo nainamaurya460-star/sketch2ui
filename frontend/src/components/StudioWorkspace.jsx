@@ -5,6 +5,7 @@ import CameraCaptureModal from "./CameraCaptureModal";
 import { predictSketch, predictSketchAsync, pollJobUntilComplete, createProject } from "../services/api";
 import { saveProject, fileToDataUrl } from "../services/storage";
 import { useAuth } from "../context/AuthContext";
+import { generateJsxAndTailwind } from "../utils/astCodeGenerator";
 
 import {
   Sparkles,
@@ -50,46 +51,33 @@ export default function StudioWorkspace({
   const [processingStep, setProcessingStep] = useState("Normalizing sketch...");
   const [processingProgress, setProcessingProgress] = useState(15);
   const [activeJob, setActiveJob] = useState(null);
+  const [selectedTheme, setSelectedTheme] = useState(initialProject?.theme || "clean_light");
+
+  const themeOptions = [
+    { id: "clean_light", label: "Clean Light", dotClass: "bg-blue-500" },
+    { id: "modern_dark", label: "Modern Dark", dotClass: "bg-cyan-400" },
+    { id: "vibrant_brand", label: "Vibrant Brand", dotClass: "bg-fuchsia-500" },
+  ];
 
   const fileInputRef = useRef(null);
 
   // --------------------------------------------------
   // DEMO RESULT
   // --------------------------------------------------
+  const demoElements = [
+    { name: "BrandHeader", conf: "98%", color: "bg-emerald-500", brand_name: "Acme Cloud" },
+    { name: "Heading", conf: "96%", color: "bg-purple-500", text: "Sign In to Workspace", subtitle: "Access your team projects and live deployments" },
+    { name: "TextBox", conf: "95%", color: "bg-cyan-500", label_above: "Work Email", placeholder: "alex@company.com", type: "email" },
+    { name: "TextBox", conf: "94%", color: "bg-cyan-500", label_above: "Password", placeholder: "••••••••", type: "password" },
+    { name: "Button", conf: "97%", color: "bg-rose-500", text: "Sign In to Workspace", variant: "primary" },
+  ];
+  const demoGenerated = generateJsxAndTailwind(demoElements, "Interactive Demo UI", selectedTheme);
   const demoResult = {
     project_name: "Interactive Demo UI",
-    elements_count: 6,
-    detected_elements: [
-      { name: "heading", conf: "96%", color: "bg-purple-500" },
-      { name: "image_placeholder", conf: "89%", color: "bg-emerald-500" },
-      { name: "input_field", conf: "94%", color: "bg-cyan-500" },
-      { name: "input_field", conf: "91%", color: "bg-cyan-500" },
-      { name: "button", conf: "97%", color: "bg-rose-500" },
-      { name: "card", conf: "95%", color: "bg-amber-500" },
-    ],
-    generated_code: {
-      jsx: `import React from "react";
-
-export default function LoginPage() {
-  return (
-    <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 space-y-6 text-zinc-900">
-      <h2 className="text-xl font-bold text-center">
-        Welcome Back
-      </h2>
-      <input
-        type="email"
-        placeholder="Email address"
-        className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500"
-      />
-      <button className="w-full py-2.5 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition-all">
-        Sign In
-      </button>
-    </div>
-  );
-}`,
-      tailwind: `<div class="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 space-y-6 text-zinc-900">\n  <h2 class="text-xl font-bold text-center">Welcome Back</h2>\n  <input type="email" placeholder="Email address" class="w-full px-3 py-2 border rounded-xl text-xs" />\n  <button class="w-full py-2.5 bg-blue-600 text-white rounded-xl text-xs font-semibold">Sign In</button>\n</div>`,
-      json: `{\n  "mode": "demo",\n  "status": "ready",\n  "framework": "React + Tailwind",\n  "elements": 6\n}`,
-    },
+    theme: selectedTheme,
+    elements_count: demoElements.length,
+    detected_elements: demoElements,
+    generated_code: demoGenerated,
   };
 
   // --------------------------------------------------
@@ -183,7 +171,7 @@ export default function LoginPage() {
       let data;
       try {
         // Step 1: Dispatch asynchronous inference job
-        const jobInfo = await predictSketchAsync(file);
+        const jobInfo = await predictSketchAsync(file, selectedTheme);
         setActiveJob(jobInfo);
 
         // Step 2: Poll /jobs/{job_id} every 800ms
@@ -198,7 +186,7 @@ export default function LoginPage() {
         );
       } catch (asyncErr) {
         console.warn("Async job execution notice, falling back to direct predict:", asyncErr.message);
-        data = await predictSketch(file);
+        data = await predictSketch(file, selectedTheme);
       }
 
       if (data && typeof data === "object" && data.status === "success") {
@@ -215,6 +203,7 @@ export default function LoginPage() {
         const newProject = {
           id: `proj_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
           name: defaultProjectName,
+          theme: data.theme || selectedTheme,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           thumbnail: persistentThumbnail,
@@ -548,18 +537,40 @@ export default function LoginPage() {
 
         {/* Content Body */}
         <main className="p-8 max-w-5xl mx-auto w-full space-y-6">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-md bg-blue-600 text-white font-mono text-xs flex items-center justify-center font-bold">
-                1
-              </span>
-              <h2 className="text-lg font-semibold text-white">
-                Upload Your Sketch
-              </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-md bg-blue-600 text-white font-mono text-xs flex items-center justify-center font-bold">
+                  1
+                </span>
+                <h2 className="text-lg font-semibold text-white">
+                  Upload Your Sketch
+                </h2>
+              </div>
+              <p className="text-xs text-zinc-400 pl-9">
+                Turn your wireframe into a beautiful, responsive UI.
+              </p>
             </div>
-            <p className="text-xs text-zinc-400 pl-9">
-              Turn your wireframe into a beautiful, responsive UI.
-            </p>
+
+            {/* 3-Pill Output Theme Selector */}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/10 self-start sm:self-auto">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 px-2">Theme</span>
+              {themeOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedTheme(opt.id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    selectedTheme === opt.id
+                      ? "bg-white/10 text-white border border-white/15 shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${opt.dotClass}`} />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Upload Dropzone */}
@@ -620,6 +631,24 @@ export default function LoginPage() {
                   <Camera className="w-4 h-4 text-zinc-400" />
                   <span>Use Camera</span>
                 </button>
+              </div>
+
+              <div className="flex items-center justify-center gap-1.5 flex-wrap pt-1">
+                {themeOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSelectedTheme(opt.id)}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                      selectedTheme === opt.id
+                        ? "bg-cyan-500/15 border-cyan-400/50 text-cyan-200"
+                        : "bg-white/[0.02] border-white/10 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
               </div>
             </div>
           </div>

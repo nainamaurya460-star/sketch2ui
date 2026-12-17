@@ -34,68 +34,159 @@ COLOR_MAP = {
     "container": "bg-slate-500",
 }
 
+VALID_THEMES = ("modern_dark", "clean_light", "vibrant_brand")
+
+THEME_DIRECTIVES = {
+    "modern_dark": (
+        "Theme 'modern_dark' (STRICTLY USE THESE DARK CLASSES, NEVER bg-white or light backgrounds):\n"
+        "- Page Background: `min-h-screen bg-[#0b0f19] bg-gradient-to-br from-slate-950 via-[#0d1323] to-indigo-950/60 flex items-center justify-center p-4`\n"
+        "- Card Surface: `bg-[#111827]/90 border border-white/10 shadow-2xl backdrop-blur-xl text-slate-100`\n"
+        "- Headings: `text-white`\n"
+        "- Labels / Subtitles: `text-slate-300` / `text-slate-400`\n"
+        "- Inputs: `bg-slate-900/80 border border-slate-700 text-white placeholder-slate-500 focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400`\n"
+        "- Input Icons & Eye Toggle: `text-slate-400 hover:text-cyan-300`\n"
+        "- Brand Badge: `bg-gradient-to-br from-cyan-500 to-blue-600` border/ring with dark inner icon tile `bg-[#0b0f19] text-cyan-400`, wordmark `text-slate-400`\n"
+        "- Primary Button: `bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold py-3 rounded-lg w-full transition-colors`\n"
+        "- Links & Accents: `text-cyan-400 font-medium hover:underline`, checkbox `accent-cyan-500`"
+    ),
+    "clean_light": (
+        "Theme 'clean_light' (STRICTLY USE THESE LIGHT CLASSES):\n"
+        "- Page Background: `min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/50 flex items-center justify-center p-4`\n"
+        "- Card Surface: `bg-white border border-slate-100 shadow-xl text-slate-900`\n"
+        "- Headings: `text-slate-900`\n"
+        "- Labels / Subtitles: `text-slate-700` / `text-slate-500`\n"
+        "- Inputs: `bg-white border border-slate-200 text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500`\n"
+        "- Input Icons & Eye Toggle: `text-slate-400 hover:text-slate-600`\n"
+        "- Brand Badge: `bg-gradient-to-br from-blue-500 to-indigo-600` border/ring with `bg-white text-blue-600` inner tile, wordmark `text-slate-500`\n"
+        "- Primary Button: `bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg w-full transition-colors`\n"
+        "- Links & Accents: `text-blue-600 font-medium hover:underline`, checkbox `accent-blue-600`"
+    ),
+    "vibrant_brand": (
+        "Theme 'vibrant_brand' (STRICTLY USE THESE VIBRANT GRADIENT GLASS CLASSES, NEVER bg-white solid card or slate-900):\n"
+        "- Page Background: `min-h-screen bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-400 flex items-center justify-center p-4`\n"
+        "- Card Surface: `bg-white/15 backdrop-blur-2xl border border-white/25 shadow-2xl text-white`\n"
+        "- Headings: `text-white`\n"
+        "- Labels / Subtitles: `text-white/90` / `text-white/75`\n"
+        "- Inputs: `bg-white/15 border border-white/25 text-white placeholder-white/60 focus:ring-2 focus:ring-amber-300/50 focus:border-white/60`\n"
+        "- Input Icons & Eye Toggle: `text-white/75 hover:text-white`\n"
+        "- Brand Badge: `bg-gradient-to-br from-amber-300 to-pink-500` border/ring with `bg-white/20 text-white` inner tile, wordmark `text-white/80`\n"
+        "- Primary Button: `bg-gradient-to-r from-amber-400 via-pink-500 to-purple-600 hover:opacity-95 text-white font-semibold py-3 rounded-lg w-full shadow-lg transition-all`\n"
+        "- Links & Accents: `text-amber-200 font-medium hover:underline`, checkbox `accent-amber-400`"
+    ),
+}
+
+
+def normalize_theme(theme: Optional[str]) -> str:
+    """Normalizes requested theme name to one of modern_dark, clean_light, or vibrant_brand."""
+    t = (theme or "modern_dark").strip().lower().replace("-", "_").replace(" ", "_")
+    if t in VALID_THEMES:
+        return t
+    if "light" in t:
+        return "clean_light"
+    if "vibrant" in t or "brand" in t or "purple" in t:
+        return "vibrant_brand"
+    return "modern_dark"
+
+
 SYSTEM_INSTRUCTION = (
     "You are a Senior UI/UX Designer & Staff Frontend Engineer. Analyze this hand-drawn UI wireframe and "
-    "reconstruct it with high 2D spatial fidelity into both a hierarchical layout AST AND complete, responsive "
-    "React + Tailwind CSS code (`production_jsx`)—never flat or generic wireframe skeletons.\n"
-    "Follow these spatial & design rules:\n"
-    "1. Detect overall layout intent: set \"page_intent\" to one of \"login\", \"signup\", \"dashboard\", \"landing\", or \"form\".\n"
-    "2. Preserve 2D spatial relationships strictly:\n"
+    "reconstruct it with high 2D spatial fidelity into both a hierarchical layout AST AND complete, interactive, "
+    "responsive React + Tailwind CSS code (`production_jsx`)—never flat or generic wireframe skeletons.\n"
+    "Follow these strict zero-placeholder, layout-craft, interactivity, and theme rules:\n"
+    "1. ZERO GENERIC PLACEHOLDERS: Strictly ban generic strings including \"Button 1\", \"Button 2\", "
+    "\"Action Button\", \"Container\", \"Image Asset\", \"TextBox\", \"user@example.com\", and \"you@example.com\". "
+    "Infer realistic, domain-specific SaaS copy (e.g., \"alex@company.com\", \"Welcome Back\", \"SIGN IN\", "
+    "\"Get Started\", \"Save Changes\", \"Workspace Overview\").\n"
+    "2. INTERACTIVE REACT HOOKS & PURE INLINE SVG ICONS: In `production_jsx`, always import `useState` when inputs or "
+    "toggles exist (`import React, { useState } from \"react\";`), wire controlled `useState` bindings for form inputs, "
+    "and use ONLY pure inline `<svg className=\"w-4 h-4\" ...>` icons (never import `lucide-react` or external icon packages). "
+    "Include an inline mail SVG icon on the left inside email inputs, a lock icon on the left inside password inputs, "
+    "and a working `showPassword` eye/eye-off toggle `<button type=\"button\">` on the right inside any password input.\n"
+    "3. AUTH / LOGIN / SIGNUP CARD STRUCTURE (`page_intent: \"login\" | \"signup\"`):\n"
+    "   - Wrap the form in a clean centered card (`max-w-md w-full rounded-2xl p-8 space-y-6`) centered inside a "
+    "full-height page wrapper (`min-h-screen flex items-center justify-center p-4`), applying ALL colors, backgrounds, "
+    "borders, text colors, inputs, and buttons strictly from the requested `THEME_DIRECTIVES` (`modern_dark` | `clean_light` | `vibrant_brand`).\n"
+    "   - Convert any top logo/mountain/image box into a compact `rounded-xl` gradient-bordered SVG brand emblem paired with a short uppercase brand wordmark below it (never a large gray \"Featured Visual\" card).\n"
+    "   - Pair a bold `\"Welcome Back\"` (or sketch heading) with a crisp muted subtitle.\n"
+    "   - Include an inline mail SVG icon on the left inside the email input and a working `showPassword` eye/eye-off toggle button on the right inside the password input.\n"
+    "   - Place `\"Remember Me\"` (checkbox) and `\"Forgot Password?\"` (link) on the same horizontal flex row (`flex items-center justify-between`).\n"
+    "   - Use the exact button text from the sketch (e.g., `\"SIGN IN\"`) with a full-width primary button (`font-semibold py-3 rounded-lg w-full transition-colors`) styled per the active theme.\n"
+    "   - Center `\"Don't have an account? Sign Up\"` below the button with `\"Sign Up\"` styled using the active theme's accent link color.\n"
+    "4. THEME ENFORCEMENT (SINGLE SOURCE OF TRUTH): Every page intent (`login`, `signup`, `dashboard`, `landing`, `form`) "
+    "MUST strictly follow the color palette specified in `REQUIRED ACTIVE THEME` for page background, card surface, "
+    "borders, headings, labels, subtitles, inputs, icons, links, and primary buttons.\n"
+    "5. Detect overall layout intent: set \"page_intent\" to one of \"login\", \"signup\", \"dashboard\", \"landing\", or \"form\".\n"
+    "6. Preserve 2D spatial relationships strictly:\n"
     "   - Elements aligned horizontally on the same visual line (e.g., Remember Me checkbox on left + Forgot Password link on right, "
-    "First Name + Last Name inputs, navbar brand + navigation links, or action button pairs) MUST be grouped into a \"row\" container "
+    "First Name + Last Name inputs, navbar brand + navigation links, or paired action buttons) MUST be grouped into a \"row\" container "
     "(never stacked vertically).\n"
     "   - Multi-column cards, KPI metrics, or feature blocks MUST be grouped into a \"grid\" container with \"columns\" (2, 3, or 4).\n"
     "   - Distinct panels/cards/navbars should use \"card\", \"navbar\", or \"section\" containers with nested \"elements\".\n"
-    "3. Sketch symbol translation:\n"
-    "   - [X] or mountain/image box at the top of an auth card/form -> {\"type\": \"BrandHeader\", \"context\": \"auth_logo\", \"brand_name\": \"...\"}.\n"
-    "   - Wide [X] / mountain media block -> {\"type\": \"HeroImage\", \"context\": \"banner\", \"caption\": \"...\"}.\n"
+    "7. Sketch symbol translation:\n"
+    "   - [X] or mountain/image box at the top of an auth card/form -> {\"type\": \"BrandHeader\", \"context\": \"auth_logo\", \"brand_name\": \"ACME CLOUD\"}.\n"
+    "   - Wide [X] / mountain media block on landing/dashboard -> {\"type\": \"HeroImage\", \"context\": \"banner\", \"caption\": \"Workspace Preview\"}.\n"
     "   - Masked dots / '***' inside an input box -> input_type=\"password\".\n"
     "   - Downward chevron 'v' inside a box -> {\"type\": \"select\", \"label\": \"...\", \"options\": [...]}.\n"
-    "4. Handwritten labels above inputs MUST bind cleanly as explicit \"label\" attributes on the input object with realistic \"placeholder\" and \"input_type\".\n"
-    "5. Pair primary headings with a concise \"subtitle\" when appropriate, and extract bottom account prompts as \"footer_link\".\n"
-    "6. Also generate \"production_jsx\": a complete, self-contained, responsive React component (`export default function ...()`) "
-    "using modern Tailwind CSS (choose appropriate `max-w-md` for auth/forms or `max-w-5xl`/`max-w-7xl` for dashboards/landing pages, "
-    "clean flex/grid rows matching the 2D sketch, crisp spacing, inline SVG icons, accessible <label> elements, and realistic microcopy).\n"
-    "7. Output strictly valid JSON conforming to the schema. Never wrap the outer JSON in markdown code fences."
+    "8. Handwritten labels above inputs MUST bind cleanly as explicit \"label\" attributes on the input object with realistic \"placeholder\" and \"input_type\".\n"
+    "9. Pair primary headings with a concise \"subtitle\" when appropriate, and extract bottom account prompts as \"footer_link\".\n"
+    "10. Output strictly valid JSON conforming to the schema. Never wrap the outer JSON in markdown code fences."
 )
 
 JSON_PROMPT = """Analyze this hand-drawn UI wireframe image as a Senior UI/UX Designer & Staff Frontend Engineer.
-Reconstruct its exact 2D layout hierarchy AND generate complete responsive React + Tailwind JSX (`production_jsx`).
+Reconstruct its exact 2D layout hierarchy AND generate complete interactive React + Tailwind JSX (`production_jsx`).
+Strictly avoid generic strings ("Button 1", "Button 2", "Action Button", "Container", "Image Asset", "TextBox", "user@example.com").
+Use realistic domain-specific copy, pure inline w-4 h-4 SVG icons (no external icon library imports), controlled useState hooks, and a functional showPassword eye/eye-off toggle for any password input.
+
+For auth/login/signup sketches (`page_intent`: "login" | "signup"):
+- Wrap the form in a clean centered card (`max-w-md w-full rounded-2xl p-8 space-y-6`) centered inside a full-height page wrapper (`min-h-screen flex items-center justify-center p-4`).
+- Style ALL backgrounds, card surfaces, borders, text, inputs, icons, buttons, and links strictly according to the REQUIRED ACTIVE THEME below.
+- Convert any top logo/mountain/image box into a compact `rounded-xl` gradient-bordered SVG brand emblem paired with a short uppercase brand wordmark below it (never a large gray "Featured Visual" card).
+- Include an inline mail SVG icon on the left inside the email input and a working `showPassword` eye/eye-off toggle button on the right inside the password input.
+- Place "Remember Me" (checkbox) and "Forgot Password?" (link) on the same horizontal flex row (`flex items-center justify-between`).
+- Use the exact button text from the sketch (e.g., "SIGN IN") with a full-width primary button (`font-semibold py-3 rounded-lg w-full transition-colors`) styled per the active theme.
+- Center "Don't have an account? Sign Up" below the button with "Sign Up" styled using the active theme's link accent.
+
 You must output ONLY valid, parseable JSON matching this schema:
 {
   "page_intent": "login | signup | dashboard | landing | form",
   "screen_type": "Authentication | Dashboard | Form | Landing Page",
-  "theme": "dark_glassmorphic",
+  "theme": "modern_dark | clean_light | vibrant_brand",
   "screen_meta": {
-    "title": "Title of the screen",
+    "title": "Welcome Back",
     "page_intent": "login",
     "screen_type": "Authentication",
-    "theme": "dark_glassmorphic"
+    "theme": "modern_dark"
   },
   "components": [
     {
       "type": "BrandHeader",
       "context": "auth_logo",
-      "brand_name": "Acme Cloud"
+      "brand_name": "ACME CLOUD"
     },
     {
       "type": "heading",
       "text": "Welcome Back",
-      "subtitle": "Sign in to continue to your account",
+      "subtitle": "Sign in to continue to your workspace",
       "level": 1
     },
     {
       "type": "text_input",
       "label": "Email Address",
-      "placeholder": "you@example.com",
+      "placeholder": "alex@company.com",
       "input_type": "email"
+    },
+    {
+      "type": "text_input",
+      "label": "Password",
+      "placeholder": "••••••••",
+      "input_type": "password"
     },
     {
       "type": "row",
       "elements": [
         {
           "type": "checkbox",
-          "label": "Remember me",
+          "label": "Remember Me",
           "checked": false
         },
         {
@@ -117,9 +208,9 @@ You must output ONLY valid, parseable JSON matching this schema:
       "href": "#signup"
     }
   ],
-  "production_jsx": "import React from \"react\";\n\nexport default function GeneratedScreen() {\n  return (\n    ...\n  );\n}"
+  "production_jsx": "import React, { useState } from \"react\";\n\nexport default function GeneratedScreen() {\n  const [email, setEmail] = useState(\"\");\n  const [password, setPassword] = useState(\"\");\n  const [rememberMe, setRememberMe] = useState(false);\n  const [showPassword, setShowPassword] = useState(false);\n  return (\n    <div className=\"min-h-screen <ACTIVE_THEME_PAGE_BG> flex items-center justify-center p-4\">\n      <div className=\"max-w-md w-full <ACTIVE_THEME_CARD> rounded-2xl p-8 space-y-6\">\n        ...\n      </div>\n    </div>\n  );\n}"
 }
-For multi-column sections use {"type": "grid", "columns": 2, "elements": [...]}. For wide hero visuals use {"type": "HeroImage", "context": "banner", "caption": "Product Overview"}.
+For multi-column sections use {"type": "grid", "columns": 2, "elements": [...]}. For wide hero visuals (landing/dashboard only) use {"type": "HeroImage", "context": "banner", "caption": "Product Overview"}.
 Output purely the JSON object without markdown fences."""
 
 
@@ -170,7 +261,7 @@ class MultimodalVisionService:
         """Returns True if an API key is configured."""
         key = self.api_key
         if key and str(key).strip():
-            logger.info("[INFO] Multimodal Vision Engine Active (Gemini 2.5 Flash)")
+            logger.info(f"[INFO] Multimodal Vision Engine Active ({self.model})")
             return True
         logger.warning("[WARNING] No Gemini API Key found. Falling back to local YOLO+OCR")
         return False
@@ -227,12 +318,26 @@ class MultimodalVisionService:
             logger.debug(f"Pre-VLM image enhancement skipped ({type(exc).__name__}): {exc}")
             return image_bytes, orig_mime, False
 
-    def analyze_sketch(self, image_bytes: bytes) -> Dict[str, Any]:
+    def _build_json_prompt(self, theme: str = "modern_dark") -> str:
+        """Builds the VLM analysis prompt with explicit theme palette directives."""
+        active_theme = normalize_theme(theme)
+        theme_guide = THEME_DIRECTIVES[active_theme]
+        return (
+            f"{JSON_PROMPT}\n\n"
+            f"REQUIRED ACTIVE THEME: \"{active_theme}\"\n"
+            f"{theme_guide}\n"
+            f"Set both top-level \"theme\" and \"screen_meta.theme\" to \"{active_theme}\" and style every "
+            f"element in \"production_jsx\" strictly using this theme palette."
+        )
+
+    def analyze_sketch(self, image_bytes: bytes, theme: str = "modern_dark") -> Dict[str, Any]:
         """
         Multimodal Vision Analysis:
         Applies lightweight contrast enhancement when needed, sends sketch to Gemini Vision
         with deterministic config (temperature=0.1, JSON mode) to parse 2D hierarchy + production_jsx.
         """
+        active_theme = normalize_theme(theme)
+        prompt_text = self._build_json_prompt(active_theme)
         current_key = (
             self.api_key
             or os.getenv("GEMINI_API_KEY")
@@ -264,7 +369,7 @@ class MultimodalVisionService:
                 )
                 response = self._client.models.generate_content(
                     model=self.model,
-                    contents=[part, JSON_PROMPT],
+                    contents=[part, prompt_text],
                     config=config
                 )
                 latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
@@ -275,6 +380,7 @@ class MultimodalVisionService:
                 self.last_metrics = {
                     "model": self.model,
                     "path": "sdk",
+                    "theme": active_theme,
                     "latency_ms": latency_ms,
                     "prompt_tokens": prompt_tokens,
                     "output_tokens": output_tokens,
@@ -282,12 +388,12 @@ class MultimodalVisionService:
                     "image_enhanced": was_enhanced,
                 }
                 logger.info(
-                    f"[VLM Metrics] model={self.model} path=sdk latency_ms={latency_ms} "
+                    f"[VLM Metrics] model={self.model} path=sdk theme={active_theme} latency_ms={latency_ms} "
                     f"prompt_tokens={prompt_tokens} output_tokens={output_tokens} "
                     f"total_tokens={total_tokens} enhanced={was_enhanced}"
                 )
                 raw_text = response.text or ""
-                return self._parse_and_validate_ast(raw_text)
+                return self._parse_and_validate_ast(raw_text, theme=active_theme)
             except Exception as e:
                 latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
                 logger.warning(
@@ -296,17 +402,26 @@ class MultimodalVisionService:
                 )
 
         # 2. Secondary path: Direct Gemini REST HTTP API
-        return self._rest_api_call(current_key, prepared_bytes, mime_type, was_enhanced=was_enhanced)
+        return self._rest_api_call(
+            current_key,
+            prepared_bytes,
+            mime_type,
+            was_enhanced=was_enhanced,
+            theme=active_theme,
+        )
 
     def _rest_api_call(
         self,
         api_key: str,
         image_bytes: bytes,
         mime_type: str,
-        was_enhanced: bool = False
+        was_enhanced: bool = False,
+        theme: str = "modern_dark"
     ) -> Dict[str, Any]:
         """Direct REST fallback to Google Generative Language API via httpx."""
         import base64
+        active_theme = normalize_theme(theme)
+        prompt_text = self._build_json_prompt(active_theme)
         b64_data = base64.b64encode(image_bytes).decode("utf-8")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={api_key}"
 
@@ -323,7 +438,7 @@ class MultimodalVisionService:
                                 "data": b64_data
                             }
                         },
-                        {"text": JSON_PROMPT}
+                        {"text": prompt_text}
                     ]
                 }
             ],
@@ -348,6 +463,7 @@ class MultimodalVisionService:
             self.last_metrics = {
                 "model": self.model,
                 "path": "rest",
+                "theme": active_theme,
                 "latency_ms": latency_ms,
                 "prompt_tokens": usage.get("promptTokenCount"),
                 "output_tokens": usage.get("candidatesTokenCount"),
@@ -355,7 +471,7 @@ class MultimodalVisionService:
                 "image_enhanced": was_enhanced,
             }
             logger.info(
-                f"[VLM Metrics] model={self.model} path=rest latency_ms={latency_ms} "
+                f"[VLM Metrics] model={self.model} path=rest theme={active_theme} latency_ms={latency_ms} "
                 f"prompt_tokens={usage.get('promptTokenCount')} "
                 f"output_tokens={usage.get('candidatesTokenCount')} "
                 f"total_tokens={usage.get('totalTokenCount')} enhanced={was_enhanced}"
@@ -365,9 +481,164 @@ class MultimodalVisionService:
             except (KeyError, IndexError) as err:
                 raise RuntimeError(f"Malformed Gemini response payload: {data}") from err
 
-            return self._parse_and_validate_ast(raw_text)
+            return self._parse_and_validate_ast(raw_text, theme=active_theme)
 
-    def _parse_and_validate_ast(self, raw_text: str) -> Dict[str, Any]:
+    def refine_ui_code(
+        self,
+        current_jsx: str,
+        instruction: str,
+        theme: str = "modern_dark"
+    ) -> str:
+        """
+        Iteratively refines generated React + Tailwind JSX via natural language instructions
+        while preserving zero-placeholder copy, inline SVG icons, React useState hooks,
+        and the requested theme palette.
+        """
+        if not current_jsx or not str(current_jsx).strip():
+            raise ValueError("current_jsx cannot be empty.")
+        if not instruction or not str(instruction).strip():
+            raise ValueError("instruction cannot be empty.")
+
+        current_key = (
+            self.api_key
+            or os.getenv("GEMINI_API_KEY")
+            or os.getenv("VISION_LLM_API_KEY")
+            or os.getenv("MULTIMODAL_API_KEY")
+        )
+        if not current_key or not str(current_key).strip():
+            raise ValueError("No Gemini / Multimodal Vision API key configured in environment.")
+
+        if self._client is None:
+            self.api_key = current_key
+            self._init_client()
+
+        active_theme = normalize_theme(theme)
+        theme_guide = THEME_DIRECTIVES[active_theme]
+
+        refine_system = (
+            "You are a Senior UI/UX Designer & Staff Frontend Engineer. Modify the provided React + Tailwind CSS "
+            "component according to the user's instruction.\n"
+            "Strict requirements:\n"
+            "1. Strictly ban generic placeholders: \"Button 1\", \"Button 2\", \"Action Button\", \"Container\", "
+            "\"Image Asset\", \"TextBox\", \"user@example.com\", \"you@example.com\".\n"
+            "2. Keep or add controlled React `useState` hooks for inputs (`import React, { useState } from \"react\";`), "
+            "a functional `showPassword` eye toggle whenever a password input is present, and crisp pure inline `w-4 h-4` "
+            "SVG icons inside inputs and primary buttons (never import external icon libraries).\n"
+            f"3. STRICTLY OVERRIDE AND APPLY THEME \"{active_theme}\":\n{theme_guide}\n"
+            "   Replace ALL previous page background, card surface, border, heading, label, subtitle, input, icon, "
+            "link, and primary button Tailwind color classes so the entire component matches the target theme.\n"
+            "4. Output ONLY valid JSON: {\"jsx_code\": \"<complete React component JSX string>\"} without markdown fences."
+        )
+
+        refine_prompt = (
+            f"ACTIVE THEME: {active_theme}\n"
+            f"USER INSTRUCTION: {instruction.strip()}\n\n"
+            f"CURRENT JSX CODE:\n```jsx\n{current_jsx.strip()}\n```\n\n"
+            "Return JSON with a single key \"jsx_code\" containing the complete, updated, self-contained React component."
+        )
+
+        start_ts = time.perf_counter()
+
+        # 1. Primary path: Google GenAI SDK
+        if self._client is not None:
+            try:
+                from google.genai import types
+                config = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    system_instruction=refine_system,
+                    temperature=0.2,
+                )
+                response = self._client.models.generate_content(
+                    model=self.model,
+                    contents=[refine_prompt],
+                    config=config,
+                )
+                latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
+                logger.info(f"[VLM Refine] model={self.model} path=sdk theme={active_theme} latency_ms={latency_ms}")
+                return self._clean_refined_jsx(response.text or "")
+            except Exception as e:
+                latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
+                logger.warning(
+                    f"[VLM Refine SDK Error] model={self.model} latency_ms={latency_ms} "
+                    f"type={type(e).__name__} detail={e}. Trying REST API fallback."
+                )
+
+        # 2. Secondary path: Direct Gemini REST HTTP API
+        return self._rest_refine_call(current_key, refine_system, refine_prompt, active_theme)
+
+    def _rest_refine_call(
+        self,
+        api_key: str,
+        system_prompt: str,
+        user_prompt: str,
+        theme: str
+    ) -> str:
+        """Direct REST fallback for UI refinement via httpx."""
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={api_key}"
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "response_mime_type": "application/json",
+                "temperature": 0.2,
+            },
+        }
+        start_ts = time.perf_counter()
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(url, json=payload)
+            latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
+            if resp.status_code != 200:
+                logger.error(
+                    f"[VLM Refine REST Error] model={self.model} status={resp.status_code} "
+                    f"latency_ms={latency_ms} body={resp.text[:500]}"
+                )
+                raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
+            data = resp.json()
+            logger.info(f"[VLM Refine] model={self.model} path=rest theme={theme} latency_ms={latency_ms}")
+            try:
+                raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            except (KeyError, IndexError) as err:
+                raise RuntimeError(f"Malformed Gemini refine response payload: {data}") from err
+            return self._clean_refined_jsx(raw_text)
+
+    def _clean_refined_jsx(self, raw_text: str) -> str:
+        """Parses JSON {'jsx_code': ...} or raw JSX string and strips markdown fences."""
+        text = (raw_text or "").strip()
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].startswith("```"):
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+
+        jsx_out = text
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict) and isinstance(parsed.get("jsx_code"), str):
+                    jsx_out = parsed["jsx_code"].strip()
+            except Exception:
+                pass
+
+        if jsx_out.startswith("```"):
+            lines = jsx_out.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].startswith("```"):
+                lines = lines[:-1]
+            jsx_out = "\n".join(lines).strip()
+
+        if not jsx_out:
+            raise ValueError("Refinement returned empty JSX code.")
+
+        if "import React" not in jsx_out:
+            hook_import = "import React, { useState } from \"react\";" if "useState" in jsx_out else "import React from \"react\";"
+            jsx_out = f"{hook_import}\n\n{jsx_out}"
+
+        return jsx_out
+
+    def _parse_and_validate_ast(self, raw_text: str, theme: str = "modern_dark") -> Dict[str, Any]:
         """Cleans potential markdown fences and verifies AST schema compliance."""
         text = (raw_text or "").strip()
         if text.startswith("```"):
@@ -398,12 +669,13 @@ class MultimodalVisionService:
         if "components" not in parsed or not isinstance(parsed["components"], list):
             parsed["components"] = []
 
+        active_theme = normalize_theme(theme or parsed.get("theme"))
         if "screen_meta" not in parsed:
             parsed["screen_meta"] = {
                 "title": parsed.get("screen_type", "Synthesized Wireframe"),
                 "page_intent": parsed.get("page_intent", "login"),
                 "screen_type": parsed.get("screen_type", "Authentication"),
-                "theme": parsed.get("theme", "dark_glassmorphic")
+                "theme": active_theme
             }
 
         if "screen_type" not in parsed:
@@ -420,8 +692,8 @@ class MultimodalVisionService:
             else:
                 parsed["page_intent"] = parsed["screen_meta"].get("page_intent", "login")
 
-        if "theme" not in parsed:
-            parsed["theme"] = "dark_glassmorphic"
+        if "theme" not in parsed or parsed.get("theme") == "dark_glassmorphic":
+            parsed["theme"] = active_theme
 
         if "production_jsx" in parsed and isinstance(parsed["production_jsx"], str):
             jsx_clean = parsed["production_jsx"].strip()

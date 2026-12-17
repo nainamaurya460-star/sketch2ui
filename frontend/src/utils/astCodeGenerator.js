@@ -140,8 +140,184 @@ export function clusterElementsIntoRows(elements) {
 const RAW_PLACEHOLDER_NOISE = new Set([
   'image', 'img', 'image asset', 'image placeholder', 'logo', 'photo',
   'textbox', 'input', 'input_field', 'text_box', 'textfield',
-  'action button', 'button', 'container', 'card',
+  'action button', 'button', 'button 1', 'button 2', 'container', 'card',
 ]);
+
+export const THEME_PALETTES = {
+  modern_dark: {
+    pageBg: 'min-h-screen bg-[#0b0f19] bg-gradient-to-br from-slate-950 via-[#0d1323] to-indigo-950/60 flex items-center justify-center p-4',
+    card: 'rounded-2xl bg-[#111827]/90 border border-white/10 backdrop-blur-xl shadow-2xl text-slate-100',
+    nestedCard: 'rounded-2xl bg-white/[0.03] border border-white/10 shadow-lg',
+    heading: 'text-2xl font-bold tracking-tight text-white',
+    subtitle: 'text-sm text-slate-400 mt-1',
+    label: 'block text-xs font-medium text-slate-300',
+    input: 'bg-slate-900/80 border border-slate-700 text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all',
+    inputIcon: 'text-slate-400',
+    eyeBtn: 'text-slate-400 hover:text-cyan-300',
+    primaryBtn: 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer',
+    secondaryBtn: 'border border-white/10 hover:bg-white/5 text-slate-300 font-semibold text-xs transition-all cursor-pointer',
+    checkbox: 'w-4 h-4 rounded bg-slate-900/80 border-slate-700 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer',
+    checkboxLabel: 'flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer',
+    link: 'text-xs text-cyan-400 hover:text-cyan-300 hover:underline underline-offset-2 transition-colors',
+    footerText: 'text-xs text-slate-400 mt-4 text-center',
+    footerLink: 'text-cyan-400 font-medium hover:underline',
+    paragraph: 'text-xs text-slate-400 leading-relaxed',
+    select: 'bg-slate-900/80 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 cursor-pointer',
+    option: 'bg-[#0b0f19] text-white',
+    brandBg: 'bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/25 ring-1 ring-white/20',
+    brandIcon: 'text-white',
+    brandText: 'text-xs font-semibold tracking-wide text-slate-300',
+    heroBg: 'bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10',
+    heroIcon: 'text-cyan-400',
+    heroText: 'text-xs font-medium text-slate-300',
+    fallbackBox: 'bg-slate-900/60 border border-white/10 text-slate-300',
+  },
+  clean_light: {
+    pageBg: 'min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/50 flex items-center justify-center p-4',
+    card: 'rounded-2xl bg-white border border-slate-100 shadow-xl text-slate-900',
+    nestedCard: 'rounded-2xl bg-slate-50 border border-slate-200 shadow-sm',
+    heading: 'text-2xl font-bold tracking-tight text-slate-900',
+    subtitle: 'text-sm text-slate-500 mt-1',
+    label: 'block text-xs font-medium text-slate-700',
+    input: 'bg-white border border-slate-200 text-slate-900 text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all',
+    inputIcon: 'text-slate-400',
+    eyeBtn: 'text-slate-400 hover:text-blue-600',
+    primaryBtn: 'bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer',
+    secondaryBtn: 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-all cursor-pointer',
+    checkbox: 'w-4 h-4 rounded bg-white border-slate-300 accent-blue-600 text-blue-600 focus:ring-2 focus:ring-blue-500/30 cursor-pointer',
+    checkboxLabel: 'flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer',
+    link: 'text-xs text-blue-600 hover:text-blue-700 hover:underline underline-offset-2 transition-colors',
+    footerText: 'text-xs text-slate-500 mt-4 text-center',
+    footerLink: 'text-blue-600 font-medium hover:underline',
+    paragraph: 'text-xs text-slate-600 leading-relaxed',
+    select: 'bg-white border border-slate-200 text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 cursor-pointer',
+    option: 'bg-white text-slate-900',
+    brandBg: 'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-blue-500/25 ring-1 ring-blue-500/20',
+    brandIcon: 'text-white',
+    brandText: 'text-xs font-semibold tracking-wide text-slate-600',
+    heroBg: 'bg-gradient-to-br from-slate-100 via-blue-50 to-indigo-50 border border-slate-200',
+    heroIcon: 'text-blue-600',
+    heroText: 'text-xs font-medium text-slate-600',
+    fallbackBox: 'bg-slate-50 border border-slate-200 text-slate-700',
+  },
+  vibrant_brand: {
+    pageBg: 'min-h-screen bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-400 flex items-center justify-center p-4',
+    card: 'rounded-2xl bg-white/15 backdrop-blur-2xl border border-white/25 shadow-2xl text-white',
+    nestedCard: 'rounded-2xl bg-white/10 border border-white/20 shadow-lg',
+    heading: 'text-2xl font-bold tracking-tight text-white',
+    subtitle: 'text-sm text-white/75 mt-1',
+    label: 'block text-xs font-medium text-white/90',
+    input: 'bg-white/15 border border-white/25 text-white text-xs placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-amber-300/50 focus:border-white/60 transition-all',
+    inputIcon: 'text-white/75',
+    eyeBtn: 'text-white/75 hover:text-white',
+    primaryBtn: 'bg-gradient-to-r from-amber-400 via-pink-500 to-purple-600 hover:opacity-95 text-white font-semibold text-xs shadow-lg transition-all cursor-pointer',
+    secondaryBtn: 'border border-white/25 hover:bg-white/10 text-white font-semibold text-xs transition-all cursor-pointer',
+    checkbox: 'w-4 h-4 rounded bg-white/15 border-white/30 accent-amber-400 text-amber-400 focus:ring-2 focus:ring-amber-300/50 cursor-pointer',
+    checkboxLabel: 'flex items-center gap-2.5 text-xs text-white/90 cursor-pointer',
+    link: 'text-xs text-amber-200 hover:text-white hover:underline underline-offset-2 transition-colors',
+    footerText: 'text-xs text-white/75 mt-4 text-center',
+    footerLink: 'text-amber-200 font-medium hover:underline',
+    paragraph: 'text-xs text-white/80 leading-relaxed',
+    select: 'bg-white/15 border border-white/25 text-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-300/50 focus:border-white/60 cursor-pointer',
+    option: 'bg-violet-900 text-white',
+    brandBg: 'bg-gradient-to-br from-amber-300 to-pink-500 shadow-lg shadow-pink-500/30 ring-1 ring-white/30',
+    brandIcon: 'text-white',
+    brandText: 'text-xs font-semibold tracking-wide text-white/85',
+    heroBg: 'bg-gradient-to-br from-violet-700/70 via-fuchsia-600/50 to-orange-400/50 border border-white/25',
+    heroIcon: 'text-amber-200',
+    heroText: 'text-xs font-medium text-white/90',
+    fallbackBox: 'bg-white/10 border border-white/20 text-white',
+  },
+};
+
+export function normalizeThemeName(theme) {
+  const t = String(theme || 'modern_dark').trim().toLowerCase().replace(/[- ]/g, '_');
+  if (THEME_PALETTES[t]) return t;
+  if (t.includes('light')) return 'clean_light';
+  if (t.includes('vibrant') || t.includes('brand') || t.includes('purple')) return 'vibrant_brand';
+  return 'modern_dark';
+}
+
+function getPalette(theme) {
+  return THEME_PALETTES[normalizeThemeName(theme)];
+}
+
+function makeStateVar(labelText, inputType, usedVars) {
+  let base;
+  if (inputType === 'email' && !usedVars.has('email')) {
+    base = 'email';
+  } else if (inputType === 'password' && !usedVars.has('password')) {
+    base = 'password';
+  } else {
+    const words = (labelText || '').match(/[a-zA-Z0-9]+/g) || [];
+    base = words.length > 0
+      ? words[0].toLowerCase() + words.slice(1).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('')
+      : 'fieldValue';
+    if (/^\d/.test(base)) base = `field${base}`;
+    if (['const', 'let', 'var', 'function', 'return', 'class', 'showPassword'].includes(base)) {
+      base = `${base}Value`;
+    }
+  }
+  let candidate = base;
+  let suffix = 2;
+  while (usedVars.has(candidate)) {
+    candidate = `${base}${suffix}`;
+    suffix += 1;
+  }
+  usedVars.add(candidate);
+  const setter = `set${candidate.charAt(0).toUpperCase()}${candidate.slice(1)}`;
+  return { varName: candidate, setterName: setter };
+}
+
+function svgInputIcon(attr, inputType, iconCls) {
+  const props = `${attr}="w-4 h-4 ${iconCls} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"`;
+  if (inputType === 'email') {
+    return `<svg ${props}><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></svg>`;
+  }
+  if (inputType === 'password') {
+    return `<svg ${props}><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>`;
+  }
+  if (inputType === 'search') {
+    return `<svg ${props}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>`;
+  }
+  if (inputType === 'tel') {
+    return `<svg ${props}><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>`;
+  }
+  return `<svg ${props}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>`;
+}
+
+function svgButtonIcon(attr, text) {
+  const low = (text || '').toLowerCase();
+  const props = `${attr}="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"`;
+  if (low.includes('generate') || low.includes('create') || low.includes('ai') || low.includes('sparkle')) {
+    return `<svg ${props}><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" /></svg>`;
+  }
+  if (low.includes('save') || low.includes('update')) {
+    return `<svg ${props}><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>`;
+  }
+  return `<svg ${props}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>`;
+}
+
+function inferContextButtonLabel(customText, isSecondary, inRow, idx, formCtx = {}) {
+  if (customText) {
+    const low = customText.trim().toLowerCase();
+    if (!/^(button|btn)\s*\d+$/.test(low) && !RAW_PLACEHOLDER_NOISE.has(low)) {
+      return customText;
+    }
+  }
+  if (isSecondary) {
+    const sec = ['Cancel', 'Reset', 'Back', 'Dismiss'];
+    return sec[idx % sec.length];
+  }
+  if (formCtx.hasPassword && formCtx.hasEmail) return 'Sign In';
+  if (formCtx.hasPassword) return 'Continue';
+  if (inRow) {
+    const rowLabels = ['Save Changes', 'Submit', 'Continue', 'Confirm'];
+    return rowLabels[idx % rowLabels.length];
+  }
+  const labels = ['Continue', 'Sign In', 'Save Changes', 'Submit', 'Get Started'];
+  return labels[idx % labels.length];
+}
 
 function cleanOcrTextValue(raw) {
   if (raw === null || raw === undefined) return null;
@@ -219,7 +395,7 @@ function resolveInputFields(el, idx = 0) {
       labelText = cleanText;
     } else {
       const defaults = [
-        ['Email Address', 'email', 'you@example.com'],
+        ['Email Address', 'email', 'alex@company.com'],
         ['Password', 'password', '••••••••'],
         ['Full Name', 'text', 'Alex Morgan'],
         ['Workspace Name', 'text', 'Acme Studio'],
@@ -235,13 +411,13 @@ function resolveInputFields(el, idx = 0) {
     if (cleanText && cleanText.toLowerCase() !== labelText.toLowerCase()) {
       placeholder = cleanText;
     } else if (inputType === 'email') {
-      placeholder = 'you@example.com';
+      placeholder = 'alex@company.com';
     } else if (inputType === 'password') {
       placeholder = '••••••••';
     } else if (inputType === 'tel') {
-      placeholder = '+1 (555) 000-0000';
+      placeholder = '+1 (555) 234-5678';
     } else if (inputType === 'search') {
-      placeholder = 'Search...';
+      placeholder = 'Search workspace...';
     } else {
       placeholder = `Enter ${labelText.toLowerCase()}...`;
     }
@@ -250,7 +426,8 @@ function resolveInputFields(el, idx = 0) {
   return { labelText, inputType, placeholder };
 }
 
-function renderBrandOrHeroImage(el, attr, type) {
+function renderBrandOrHeroImage(el, attr, type, theme = 'modern_dark') {
+  const pal = getPalette(theme);
   const ctx = (el.context || '').toLowerCase();
   const isSmallSquare = Boolean(el.w && el.h && el.h > 0 && (el.w / el.h >= 0.55 && el.w / el.h <= 1.75) && el.w <= 180 && el.h <= 160);
   const isLogo = type.includes('brand') || ctx === 'auth_logo' || (isSmallSquare && !type.includes('hero') && ctx !== 'banner');
@@ -258,11 +435,11 @@ function renderBrandOrHeroImage(el, attr, type) {
 
   if (isLogo) {
     const brandSpan = cleanBrand
-      ? `\n  <span ${attr}="text-xs font-semibold tracking-wide text-slate-300">${cleanBrand}</span>`
+      ? `\n  <span ${attr}="${pal.brandText}">${cleanBrand}</span>`
       : '';
     return `<div ${attr}="flex flex-col items-center text-center space-y-2 pb-1">
-  <div ${attr}="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">
-    <svg ${attr}="w-6 h-6 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+  <div ${attr}="w-12 h-12 rounded-2xl ${pal.brandBg} flex items-center justify-center">
+    <svg ${attr}="w-6 h-6 ${pal.brandIcon}" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 2L2 7l10 5 10-5-10-5z" />
       <path d="M2 17l10 5 10-5" />
       <path d="M2 12l10 5 10-5" />
@@ -271,24 +448,25 @@ function renderBrandOrHeroImage(el, attr, type) {
 </div>`;
   }
 
-  const caption = cleanBrand || 'Featured Visual';
-  return `<div ${attr}="relative w-full aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10 shadow-inner flex items-center justify-center p-6">
+  const caption = cleanBrand || 'Workspace Preview';
+  return `<div ${attr}="relative w-full aspect-video rounded-2xl overflow-hidden ${pal.heroBg} shadow-inner flex items-center justify-center p-6">
   <div ${attr}="absolute -top-10 -left-10 w-36 h-36 rounded-full bg-cyan-500/20 blur-2xl" />
   <div ${attr}="absolute -bottom-10 -right-10 w-40 h-40 rounded-full bg-blue-600/20 blur-2xl" />
   <div ${attr}="relative z-10 flex flex-col items-center text-center gap-2">
     <div ${attr}="w-10 h-10 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center">
-      <svg ${attr}="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <svg ${attr}="w-5 h-5 ${pal.heroIcon}" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3" width="18" height="18" rx="3" />
         <circle cx="8.5" cy="8.5" r="1.5" />
         <path d="M21 15l-5-5L5 21" />
       </svg>
     </div>
-    <span ${attr}="text-xs font-medium text-slate-300">${caption}</span>
+    <span ${attr}="${pal.heroText}">${caption}</span>
   </div>
 </div>`;
 }
 
-function renderFooterLink(el, attr) {
+function renderFooterLink(el, attr, theme = 'modern_dark') {
+  const pal = getPalette(theme);
   const raw = (el.text || "Don't have an account?").trim();
   let prefix = raw;
   let hi = (el.highlight_text || '').trim();
@@ -308,28 +486,38 @@ function renderFooterLink(el, attr) {
     }
   }
   const href = el.href || '#signup';
-  return `<p ${attr}="text-xs text-slate-400 mt-4 text-center">
-  ${prefix} <a href="${href}" ${attr}="text-cyan-400 font-medium hover:underline">${hi}</a>
+  return `<p ${attr}="${pal.footerText}">
+  ${prefix} <a href="${href}" ${attr}="${pal.footerLink}">${hi}</a>
 </p>`;
 }
 
-function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false, idx = 0) {
+function renderElement(
+  el,
+  isJsx = true,
+  inRow = false,
+  isSecondaryBtn = false,
+  idx = 0,
+  theme = 'modern_dark',
+  stateTracker = null,
+  formCtx = {}
+) {
+  const pal = getPalette(theme);
   const type = (el.name || 'TextBox').toLowerCase().replace(/[- ]/g, '_');
   const attr = isJsx ? 'className' : 'class';
   const customText = cleanOcrTextValue(el.text) || '';
 
   // 0. FooterLink
   if (['footerlink', 'footer_link', 'footer'].includes(type) || isFooterPromptText(el.text)) {
-    return renderFooterLink(el, attr);
+    return renderFooterLink(el, attr, theme);
   }
 
   // 1. Heading
   if (['heading', 'title', 'header'].includes(type)) {
-    const text = customText || 'Welcome Back';
+    const text = customText || 'Sign In to Workspace';
     const subtitle = inferHeadingSubtitle(text, el.subtitle);
-    const headingTag = `<h2 ${attr}="text-2xl font-bold tracking-tight text-white">${text}</h2>`;
+    const headingTag = `<h2 ${attr}="${pal.heading}">${text}</h2>`;
     if (subtitle) {
-      return `<div ${attr}="space-y-1">\n  ${headingTag}\n  <p ${attr}="text-sm text-slate-400 mt-1">${subtitle}</p>\n</div>`;
+      return `<div ${attr}="space-y-1">\n  ${headingTag}\n  <p ${attr}="${pal.subtitle}">${subtitle}</p>\n</div>`;
     }
     return headingTag;
   }
@@ -337,40 +525,78 @@ function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false, 
   // 2. Button
   if (['button', 'btn', 'submit'].includes(type)) {
     const isSecondary = isSecondaryBtn || el.variant === 'secondary';
+    const text = inferContextButtonLabel(customText, isSecondary, inRow, idx, formCtx);
     if (isSecondary) {
-      const text = customText || 'Cancel';
-      return `<button ${attr}="px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/5 text-zinc-300 font-semibold text-xs transition-all cursor-pointer">${text}</button>`;
-    } else {
-      const text = customText || 'Continue';
-      const wCls = inRow ? '' : 'w-full ';
-      return `<button ${attr}="${wCls}py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold text-xs shadow-lg shadow-cyan-500/20 transition-all cursor-pointer">${text}</button>`;
+      return `<button type="button" ${attr}="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl ${pal.secondaryBtn}">${text}</button>`;
     }
+    const wCls = inRow ? '' : 'w-full ';
+    const btnIcon = svgButtonIcon(attr, text);
+    return `<button type="button" ${attr}="${wCls}inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl ${pal.primaryBtn}">${btnIcon}${text}</button>`;
   }
 
-  // 3. TextBox / Input (always explicit <label> above <input>)
+  // 3. TextBox / Input (always explicit <label> above icon-enhanced <input>)
   if (['textbox', 'input', 'input_field', 'textfield'].includes(type)) {
     const { labelText, inputType, placeholder } = resolveInputFields(el, idx);
     const containerW = inRow ? 'flex-1 w-full' : 'w-full';
-    return `<div ${attr}="${containerW} space-y-1.5">\n  <label ${attr}="block text-xs font-medium text-zinc-300">${labelText}</label>\n  <input type="${inputType}" placeholder="${placeholder}" ${attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 transition-all" />\n</div>`;
+    const iconSvg = svgInputIcon(attr, inputType, pal.inputIcon);
+
+    if (isJsx && stateTracker) {
+      const { varName, setterName } = makeStateVar(labelText, inputType, stateTracker.usedVars);
+      stateTracker.inputs.push({ varName, setterName });
+
+      if (inputType === 'password') {
+        stateTracker.hasPassword = true;
+        return `<div className="${containerW} space-y-1.5">
+  <label className="${pal.label}">${labelText}</label>
+  <div className="relative flex items-center">
+    <span className="absolute left-3.5 pointer-events-none flex items-center">${iconSvg}</span>
+    <input type={showPassword ? "text" : "password"} value={${varName}} onChange={(e) => ${setterName}(e.target.value)} placeholder="${placeholder}" className="w-full pl-10 pr-10 py-2.5 rounded-xl ${pal.input}" />
+    <button type="button" onClick={() => setShowPassword((prev) => !prev)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 flex items-center justify-center ${pal.eyeBtn} transition-colors cursor-pointer">
+      {showPassword ? (
+        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+      ) : (
+        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+      )}
+    </button>
+  </div>
+</div>`;
+      }
+
+      return `<div className="${containerW} space-y-1.5">
+  <label className="${pal.label}">${labelText}</label>
+  <div className="relative flex items-center">
+    <span className="absolute left-3.5 pointer-events-none flex items-center">${iconSvg}</span>
+    <input type="${inputType}" value={${varName}} onChange={(e) => ${setterName}(e.target.value)} placeholder="${placeholder}" className="w-full pl-10 pr-3.5 py-2.5 rounded-xl ${pal.input}" />
+  </div>
+</div>`;
+    }
+
+    return `<div ${attr}="${containerW} space-y-1.5">
+  <label ${attr}="${pal.label}">${labelText}</label>
+  <div ${attr}="relative flex items-center">
+    <span ${attr}="absolute left-3.5 pointer-events-none flex items-center">${iconSvg}</span>
+    <input type="${inputType}" placeholder="${placeholder}" ${attr}="w-full pl-10 pr-3.5 py-2.5 rounded-xl ${pal.input}" />
+  </div>
+</div>`;
   }
 
   // 4. Paragraph
   if (['paragraph', 'desc', 'description'].includes(type)) {
     const text = customText || 'Turn your hand-drawn wireframes into production-ready UI components instantly.';
-    return `<p ${attr}="text-xs text-slate-400 leading-relaxed">${text}</p>`;
+    return `<p ${attr}="${pal.paragraph}">${text}</p>`;
   }
 
   // 5. Label
   if (['label', 'text'].includes(type)) {
     const text = customText || 'Email Address';
-    return `<label ${attr}="block text-xs font-medium text-zinc-300">${text}</label>`;
+    return `<label ${attr}="${pal.label}">${text}</label>`;
   }
 
   // 6. CheckBox
   if (['checkbox', 'check_box'].includes(type)) {
     const text = customText || 'Remember me';
-    return `<label ${attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-  <input type="checkbox" ${attr}="w-4 h-4 rounded bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />
+    return `<label ${attr}="${pal.checkboxLabel}">
+  <input type="checkbox" ${attr}="${pal.checkbox}" />
   <span>${text}</span>
 </label>`;
   }
@@ -378,25 +604,25 @@ function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false, 
   // 7. RadioButton
   if (['radiobutton', 'radio_button', 'radio'].includes(type)) {
     const text = customText || 'Standard Option';
-    return `<label ${attr}="flex items-center gap-2.5 text-xs text-zinc-300 cursor-pointer">
-  <input type="radio" name="wireframe_radio_group" ${attr}="w-4 h-4 bg-white/5 border-white/10 accent-cyan-500 text-cyan-500 focus:ring-2 focus:ring-cyan-500/40 cursor-pointer" />
+    return `<label ${attr}="${pal.checkboxLabel}">
+  <input type="radio" name="wireframe_radio_group" ${attr}="${pal.checkbox.replace('rounded ', '')}" />
   <span>${text}</span>
 </label>`;
   }
 
   // 8. Image / BrandHeader / HeroImage
   if (['image', 'img', 'photo', 'image_placeholder', 'brandheader', 'brand_header', 'heroimage', 'hero_image'].includes(type)) {
-    return renderBrandOrHeroImage(el, attr, type);
+    return renderBrandOrHeroImage(el, attr, type, theme);
   }
 
   // 9. Select
   if (['select', 'dropdown'].includes(type)) {
-    const opt = customText || 'Select an option...';
+    const opt = customText || 'Choose workspace role...';
     return `<div ${attr}="relative w-full">
-  <select ${attr}="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs appearance-none focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 cursor-pointer">
+  <select ${attr}="w-full px-3.5 py-2.5 rounded-xl ${pal.select} appearance-none">
     <option value="" disabled selected>${opt}</option>
-    <option value="1">Primary Tier</option>
-    <option value="2">Secondary Option</option>
+    <option value="admin" ${attr}="${pal.option}">Workspace Admin</option>
+    <option value="member" ${attr}="${pal.option}">Team Member</option>
   </select>
 </div>`;
   }
@@ -405,73 +631,111 @@ function renderElement(el, isJsx = true, inRow = false, isSecondaryBtn = false, 
   if (['link', 'anchor'].includes(type)) {
     const text = customText || 'Forgot Password?';
     const href = el.href || '#details';
-    return `<a href="${href}" ${attr}="text-xs text-cyan-400 hover:text-cyan-300 hover:underline underline-offset-2 transition-colors">${text}</a>`;
+    return `<a href="${href}" ${attr}="${pal.link}">${text}</a>`;
   }
 
   // Fallback
-  return `<div ${attr}="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-300">${customText || el.name || 'Component'}</div>`;
+  const fallbackTitle = customText || (el.name && !RAW_PLACEHOLDER_NOISE.has(el.name.toLowerCase()) ? el.name : 'Workspace Panel');
+  return `<div ${attr}="p-3 rounded-xl ${pal.fallbackBox} text-xs">${fallbackTitle}</div>`;
 }
 
 /**
- * Deterministically generates React JSX and Tailwind markup from an elements array.
+ * Deterministically generates interactive React JSX and Tailwind markup from an elements array.
  */
-export function generateJsxAndTailwind(elements, projectName = 'Synthesized Wireframe') {
+export function generateJsxAndTailwind(elements, projectName = 'Synthesized Wireframe', theme = 'modern_dark') {
+  const activeTheme = normalizeThemeName(theme);
+  const pal = getPalette(activeTheme);
   const componentName = sanitizeComponentName(projectName);
   const clusters = clusterElementsIntoRows(elements);
 
-  const lines = [];
+  const formCtx = {
+    hasPassword: (elements || []).some(el => {
+      const s = `${el.type || ''} ${el.text || ''} ${el.label_above || ''} ${el.placeholder || ''}`.toLowerCase();
+      return s.includes('password');
+    }),
+    hasEmail: (elements || []).some(el => {
+      const s = `${el.type || ''} ${el.text || ''} ${el.label_above || ''} ${el.placeholder || ''}`.toLowerCase();
+      return s.includes('email') || s.includes('@');
+    }),
+  };
 
+  const stateTracker = {
+    usedVars: new Set(),
+    inputs: [],
+    hasPassword: false,
+  };
+
+  const jsxLines = [];
+  const twLines = [];
   let inputIdx = 0;
 
   for (const cluster of clusters) {
     if (cluster.is_row) {
       if (cluster.is_all_buttons) {
-        // Button row
-        lines.push('      <div className="flex items-center justify-end gap-3 w-full pt-2">');
+        jsxLines.push('      <div className="flex items-center justify-end gap-3 w-full pt-2">');
+        twLines.push('  <div class="flex items-center justify-end gap-3 w-full pt-2">');
         cluster.elements.forEach((el, idx) => {
           const isSecondary = idx === 0 && cluster.elements.length > 1;
-          const rendered = renderElement(el, true, true, isSecondary, idx);
-          lines.push(`        ${rendered}`);
+          jsxLines.push(`        ${renderElement(el, true, true, isSecondary, idx, activeTheme, stateTracker, formCtx)}`);
+          twLines.push(`    ${renderElement(el, false, true, isSecondary, idx, activeTheme, null, formCtx)}`);
         });
-        lines.push('      </div>');
+        jsxLines.push('      </div>');
+        twLines.push('  </div>');
       } else if (cluster.elements.some(e => ['checkbox', 'check_box'].includes((e.name || '').toLowerCase()))) {
-        // Production Checkbox flex row
-        lines.push('      <div className="flex items-center justify-between py-1">');
+        jsxLines.push('      <div className="flex items-center justify-between py-1">');
+        twLines.push('  <div class="flex items-center justify-between py-1">');
         cluster.elements.forEach((el, idx) => {
-          const rendered = renderElement(el, true, true, false, idx);
-          lines.push(`        ${rendered}`);
+          jsxLines.push(`        ${renderElement(el, true, true, false, idx, activeTheme, stateTracker, formCtx)}`);
+          twLines.push(`    ${renderElement(el, false, true, false, idx, activeTheme, null, formCtx)}`);
         });
-        lines.push('      </div>');
+        jsxLines.push('      </div>');
+        twLines.push('  </div>');
       } else {
-        // Responsive input/element row
-        lines.push('      <div className="flex flex-col sm:flex-row items-center gap-4 w-full">');
+        jsxLines.push('      <div className="flex flex-col sm:flex-row items-center gap-4 w-full">');
+        twLines.push('  <div class="flex flex-col sm:flex-row items-center gap-4 w-full">');
         cluster.elements.forEach((el) => {
-          const rendered = renderElement(el, true, true, false, inputIdx++);
-          lines.push(`        ${rendered}`);
+          const idx = inputIdx++;
+          jsxLines.push(`        ${renderElement(el, true, true, false, idx, activeTheme, stateTracker, formCtx)}`);
+          twLines.push(`    ${renderElement(el, false, true, false, idx, activeTheme, null, formCtx)}`);
         });
-        lines.push('      </div>');
+        jsxLines.push('      </div>');
+        twLines.push('  </div>');
       }
     } else {
-      const rendered = renderElement(cluster.element, true, false, false, inputIdx++);
-      lines.push(`      ${rendered}`);
+      const idx = inputIdx++;
+      jsxLines.push(`      ${renderElement(cluster.element, true, false, false, idx, activeTheme, stateTracker, formCtx)}`);
+      twLines.push(`  ${renderElement(cluster.element, false, false, false, idx, activeTheme, null, formCtx)}`);
     }
   }
 
-  const innerMarkup = lines.join('\n');
+  const innerMarkup = jsxLines.join('\n');
+  const hasHooks = stateTracker.inputs.length > 0 || stateTracker.hasPassword;
+  const importLine = hasHooks ? 'import React, { useState } from "react";' : 'import React from "react";';
+  const hooksLines = stateTracker.inputs.map(
+    ({ varName, setterName }) => `  const [${varName}, ${setterName}] = useState("");`
+  );
+  if (stateTracker.hasPassword) {
+    hooksLines.push('  const [showPassword, setShowPassword] = useState(false);');
+  }
+  const hooksBlock = hooksLines.length > 0 ? `${hooksLines.join('\n')}\n\n` : '';
 
-  const jsx = `import React from "react";
+  const jsx = `${importLine}
 
 export default function ${componentName}() {
-  return (
-    <div className="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">
+${hooksBlock}  return (
+    <div className="${pal.pageBg}">
+      <div className="w-full max-w-md mx-auto p-6 ${pal.card} space-y-4">
 ${innerMarkup}
+      </div>
     </div>
   );
 }
 `;
 
-  const tailwind = `<div class="w-full max-w-md mx-auto p-6 rounded-3xl bg-[#090b10]/90 border border-white/10 backdrop-blur-2xl shadow-2xl space-y-4">
-${lines.map(line => line.replace(/className=/g, 'class=')).join('\n')}
+  const tailwind = `<div class="${pal.pageBg}">
+  <div class="w-full max-w-md mx-auto p-6 ${pal.card} space-y-4">
+${twLines.join('\n')}
+  </div>
 </div>`;
 
   return {
@@ -479,5 +743,6 @@ ${lines.map(line => line.replace(/className=/g, 'class=')).join('\n')}
     tailwind,
     json: JSON.stringify(elements, null, 2),
     framework: 'React + Tailwind',
+    theme: activeTheme,
   };
 }

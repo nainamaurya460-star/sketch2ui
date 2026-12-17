@@ -54,6 +54,7 @@ class GeneratedCode(BaseModel):
 class SketchPredictResponse(BaseModel):
     status: str = "success"
     project_name: str = "Synthesized Wireframe"
+    theme: Optional[str] = "modern_dark"
     elements_count: int
     detected_elements: List[DetectedElement]
     generated_code: GeneratedCode
@@ -63,6 +64,16 @@ class SketchPredictResponse(BaseModel):
     model_config = {
         "populate_by_name": True
     }
+
+
+class RefineUiRequest(BaseModel):
+    current_jsx: str
+    instruction: str
+    theme: str = "modern_dark"
+
+
+class RefineUiResponse(BaseModel):
+    jsx_code: str
 
 class ExportZipRequest(BaseModel):
     project_name: Optional[str] = "Synthesized Wireframe"

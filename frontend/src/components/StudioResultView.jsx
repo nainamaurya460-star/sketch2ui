@@ -23,12 +23,13 @@ import {
   FileArchive,
   Loader2,
   RotateCcw,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Wand2
 } from 'lucide-react';
 import { saveProject } from '../services/storage';
-import { exportProjectZip, createProject, updateProjectApi, getAuthToken } from '../services/api';
+import { exportProjectZip, createProject, updateProjectApi, getAuthToken, refineUiCode } from '../services/api';
 import ComponentInspector from './ComponentInspector';
-import { generateJsxAndTailwind } from '../utils/astCodeGenerator';
+import { generateJsxAndTailwind, normalizeThemeName, THEME_PALETTES } from '../utils/astCodeGenerator';
 
 const COLOR_MAP = {
   button: 'bg-rose-500',
@@ -46,26 +47,124 @@ const COLOR_MAP = {
   textbox: 'bg-cyan-500',
 };
 
+function stripBalancedJsxAttr(markup, attrName) {
+  let result = markup;
+  const pattern = new RegExp(`\\s+${attrName}=\\{`, 'g');
+  let match;
+  while ((match = pattern.exec(result)) !== null) {
+    const start = match.index;
+    let idx = match.index + match[0].length;
+    let depth = 1;
+    let inQuote = null;
+    while (idx < result.length && depth > 0) {
+      const ch = result[idx];
+      if (inQuote) {
+        if (ch === inQuote && result[idx - 1] !== '\\') inQuote = null;
+      } else if (ch === '"' || ch === "'" || ch === '`') {
+        inQuote = ch;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+      }
+      idx += 1;
+    }
+    if (depth === 0) {
+      result = result.slice(0, start) + result.slice(idx);
+      pattern.lastIndex = start;
+    } else {
+      break;
+    }
+  }
+  return result;
+}
+
+function extractJsxReturnBody(jsxCode) {
+  if (!jsxCode) return '';
+  const cleaned = jsxCode.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').trim();
+
+  // Prefer the main exported component's return statement when inline-exported
+  const exportIdx = cleaned.search(/\bexport\s+default\s+(?:function\b|\()/);
+  const searchArea = exportIdx !== -1 ? cleaned.slice(exportIdx) : cleaned;
+  const baseOffset = exportIdx !== -1 ? exportIdx : 0;
+
+  const retMatch = searchArea.match(/\breturn\s*(\()?\s*(?=<)/);
+  let body = '';
+  if (retMatch) {
+    const jsxStart = baseOffset + retMatch.index + retMatch[0].length;
+    body = cleaned.slice(jsxStart);
+    if (retMatch[1]) {
+      body = body.replace(/\s*\)\s*;?\s*\}(?:\s*;?\s*export\s+default\s+\w+\s*;?)?\s*$/, '');
+    } else {
+      body = body.replace(/\s*;?\s*\}(?:\s*;?\s*export\s+default\s+\w+\s*;?)?\s*$/, '');
+    }
+  } else {
+    // Fallback: strip any leading import/export/hook preamble before the first JSX tag
+    body = cleaned.replace(/^[\s\S]*?\breturn\s*\(?\s*/m, '');
+  }
+
+  // Strictly start at the first root tag and end at the last closing tag
+  const firstTag = body.indexOf('<');
+  const lastTag = body.lastIndexOf('>');
+  if (firstTag !== -1 && lastTag !== -1 && lastTag >= firstTag) {
+    body = body.slice(firstTag, lastTag + 1);
+  }
+  return body.trim();
+}
+
 function extractRenderableHtmlFromJsx(jsxCode, tailwindHtml) {
-  let body = (tailwindHtml || '').trim();
-  if (!body && jsxCode) {
-    const retMatch = jsxCode.match(/return\s*\(\s*([\s\S]*?)\s*\)\s*;?\s*\}\s*$/);
-    body = retMatch ? retMatch[1] : jsxCode;
+  const rawTw = (tailwindHtml || '').trim();
+  const hasReactPreamble = /(?:^|\n)\s*(?:import\s+|export\s+default\b|function\s+\w+\s*\(|const\s+\[|\breturn\s*\()/.test(rawTw);
+  const hasRawJsxExpr = /\{[^}]*\}/.test(rawTw);
+  let body = rawTw && !hasReactPreamble && !hasRawJsxExpr ? rawTw : '';
+
+  if (!body) {
+    body = jsxCode ? extractJsxReturnBody(jsxCode) : extractJsxReturnBody(rawTw);
+  }
+
+  if (body) {
+    body = body
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+      .replace(/type=\{\s*[a-zA-Z0-9_]+\s*\?\s*["']text["']\s*:\s*["']password["']\s*\}/g, 'type="password" data-password-input="true"')
+      .replace(/type=\{[^}]*show[^}]*\}/gi, 'type="password" data-password-input="true"')
+      .replace(/\{\s*[a-zA-Z0-9_]+\s*\?\s*\(?\s*(<svg[\s\S]*?<\/svg>)\s*\)?\s*:\s*\(?\s*(<svg[\s\S]*?<\/svg>)\s*\)?\s*\}/g, '$2')
+      .replace(/onClick=\{[^}]*(?:showPassword|setShow)[^}]*\}/gi, 'data-toggle-password="true"')
+      .replace(/aria-label=\{[^}]*(?:password|Password)[^}]*\}/g, 'aria-label="Toggle password visibility" data-toggle-password="true"')
+      .replace(/aria-label=\{[^}]*\}/g, '');
+
+    ['value', 'checked', 'defaultValue', 'readOnly', 'disabled', 'key', 'onChange', 'onClick', 'onSubmit'].forEach((attr) => {
+      body = stripBalancedJsxAttr(body, attr);
+    });
+
     body = body
       .replace(/className=/g, 'class=')
       .replace(/htmlFor=/g, 'for=')
       .replace(/defaultChecked/g, 'checked')
       .replace(/strokeWidth=/g, 'stroke-width=')
       .replace(/strokeLinecap=/g, 'stroke-linecap=')
-      .replace(/strokeLinejoin=/g, 'stroke-linejoin=');
+      .replace(/strokeLinejoin=/g, 'stroke-linejoin=')
+      .replace(/<(div|span|p|label|button|a)\b([^>]*?)\s*\/>/gi, '<$1$2></$1>');
   }
+
   return body
     .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|\{[^}]*\})/gi, '');
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, '');
 }
 
-function buildSandboxedPreviewDoc(jsxCode, tailwindHtml) {
+function buildSandboxedPreviewDoc(jsxCode, tailwindHtml, theme = 'modern_dark') {
   const safeHtml = extractRenderableHtmlFromJsx(jsxCode, tailwindHtml);
+  const activeTheme = normalizeThemeName(theme);
+  const hasFullScreenWrapper = /\bmin-h-screen\b/.test(safeHtml);
+  const bodyTheme = activeTheme === 'clean_light'
+    ? 'background: #f8fafc; color: #0f172a;'
+    : activeTheme === 'vibrant_brand'
+      ? 'background: #4c1d95; color: #ffffff;'
+      : 'background: #0b0f19; color: #f1f5f9;';
+  const layoutCss = hasFullScreenWrapper
+    ? 'margin: 0; padding: 0; min-height: 100vh;'
+    : 'margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;';
+  const wrapperClass = hasFullScreenWrapper ? 'w-full' : 'w-full flex justify-center';
+
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -74,20 +173,26 @@ function buildSandboxedPreviewDoc(jsxCode, tailwindHtml) {
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
       body {
-        margin: 0;
-        min-height: 100vh;
-        background: #08090e;
-        color: #ffffff;
+        ${layoutCss}
+        ${bodyTheme}
         font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
       }
     </style>
   </head>
   <body>
-    <div class="w-full">${safeHtml}</div>
+    <div class="${wrapperClass}">${safeHtml}</div>
+    <script>
+      document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-toggle-password]');
+        if (!btn) return;
+        var wrapper = btn.parentElement;
+        if (!wrapper) return;
+        var input = wrapper.querySelector('input');
+        if (input) {
+          input.type = input.type === 'password' ? 'text' : 'password';
+        }
+      });
+    </script>
   </body>
 </html>`;
 }
@@ -97,7 +202,18 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
   const [codeTab, setCodeTab] = useState('jsx');
   const [copied, setCopied] = useState(false);
   const isVlmEngine = data?.engine_used === 'multimodal_vision';
+  const [activeTheme, setActiveTheme] = useState(() => normalizeThemeName(data?.theme));
+  const [hasRefinedJsx, setHasRefinedJsx] = useState(false);
+  const [refineInput, setRefineInput] = useState('');
+  const [isRefining, setIsRefining] = useState(false);
+  const [refineError, setRefineError] = useState('');
   const [previewMode, setPreviewMode] = useState(() => (isVlmEngine && (data?.generated_code?.production_jsx || data?.generated_code?.jsx)) ? 'vlm' : 'inspector');
+
+  const themeOptions = [
+    { id: 'modern_dark', label: 'Modern Dark', dotClass: 'bg-cyan-400' },
+    { id: 'clean_light', label: 'Clean Light', dotClass: 'bg-indigo-500' },
+    { id: 'vibrant_brand', label: 'Vibrant Brand', dotClass: 'bg-fuchsia-500' },
+  ];
 
   // Fallback defaults
   const [projectName, setProjectName] = useState(() => {
@@ -147,12 +263,15 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
       };
     }
     const raw = data?.detected_elements || [];
-    return generateJsxAndTailwind(raw, data?.name || data?.project_name);
+    return generateJsxAndTailwind(raw, data?.name || data?.project_name, data?.theme || 'modern_dark');
   });
 
   useEffect(() => {
     if (data?.name || data?.project_name) {
       setProjectName(data.name || data.project_name);
+    }
+    if (data?.theme) {
+      setActiveTheme(normalizeThemeName(data.theme));
     }
     if (data?.id) {
       setIsSaved(true);
@@ -161,6 +280,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     setCloudId(resolvedCloudId);
     cloudIdRef.current = resolvedCloudId;
     const vlmActive = data?.engine_used === 'multimodal_vision' && Boolean(data?.generated_code?.production_jsx || data?.generated_code?.jsx);
+    setHasRefinedJsx(false);
     setPreviewMode(vlmActive ? 'vlm' : 'inspector');
     if (data?.detected_elements && Array.isArray(data.detected_elements)) {
       const initialized = data.detected_elements.map((el, i) => ({
@@ -180,20 +300,22 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
           json: data.generated_code?.json || JSON.stringify(initialized, null, 2)
         });
       } else {
-        const synthesized = generateJsxAndTailwind(initialized, data.name || data.project_name);
+        const synthesized = generateJsxAndTailwind(initialized, data.name || data.project_name, data?.theme || 'modern_dark');
         setCodeSnippets(synthesized);
       }
     }
   }, [data]);
 
   // Synchronous Auto-Save Helper (updates existing cloud record in place via PUT)
-  const autoSaveCurrentAst = (currentElements, currentCode, currentName) => {
+  const autoSaveCurrentAst = (currentElements, currentCode, currentName, themeOverride = null) => {
     const nameToUse = (currentName || projectName).trim() || 'Untitled Wireframe';
+    const themeToSave = normalizeThemeName(themeOverride || activeTheme);
     const existingCloudId = cloudIdRef.current || data?.cloudId || (data?.isCloud ? data?.id : null);
     const projectPayload = {
       id: data?.id || `proj_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
       ...(existingCloudId ? { cloudId: existingCloudId, isCloud: true } : {}),
       name: nameToUse,
+      theme: themeToSave,
       createdAt: data?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       thumbnail: sketchImage || data?.thumbnail || data?.preview || '',
@@ -264,8 +386,9 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
         return el;
       });
 
-      const newCode = generateJsxAndTailwind(updated, projectName);
+      const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
       setCodeSnippets(newCode);
+      setHasRefinedJsx(false);
       setPreviewMode('inspector');
       autoSaveCurrentAst(updated, newCode, projectName);
 
@@ -282,8 +405,9 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
       const updated = prev.filter((_, idx) => idx !== targetIdx);
       setSelectedElementIndex(null);
 
-      const newCode = generateJsxAndTailwind(updated, projectName);
+      const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
       setCodeSnippets(newCode);
+      setHasRefinedJsx(false);
       setPreviewMode('inspector');
       autoSaveCurrentAst(updated, newCode, projectName);
 
@@ -303,7 +427,10 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     }));
     setElements(restored);
     setSelectedElementIndex(null);
+    setHasRefinedJsx(false);
 
+    const origTheme = normalizeThemeName(data?.theme || activeTheme);
+    setActiveTheme(origTheme);
     const origVlmJsx = isVlmEngine ? (data?.generated_code?.production_jsx || data?.generated_code?.jsx) : null;
     const newCode = origVlmJsx
       ? {
@@ -311,14 +438,99 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
           tailwind: data?.generated_code?.tailwind || '',
           json: data?.generated_code?.json || JSON.stringify(restored, null, 2),
         }
-      : generateJsxAndTailwind(restored, projectName);
+      : generateJsxAndTailwind(restored, projectName, origTheme);
     setCodeSnippets(newCode);
     setPreviewMode(origVlmJsx ? 'vlm' : 'inspector');
-    autoSaveCurrentAst(restored, newCode, projectName);
+    autoSaveCurrentAst(restored, newCode, projectName, origTheme);
 
     setToastMessage('Reverted to original AI detection');
     setShowToast(true);
     setTimeout(() => setShowToast(false), 2500);
+  };
+
+  // Switch active UI theme immediately
+  const handleThemeSwitch = async (nextTheme) => {
+    const normalized = normalizeThemeName(nextTheme);
+    setActiveTheme(normalized);
+    setRefineError('');
+
+    if ((previewMode === 'vlm' || hasRefinedJsx) && codeSnippets.jsx) {
+      setIsRefining(true);
+      try {
+        const res = await refineUiCode(
+          codeSnippets.jsx,
+          `Override all page background, card surface, border, heading, label, subtitle, input, icon, link, and button classes to strictly match the ${normalized.replace('_', ' ')} theme while preserving layout, copy, and interactivity.`,
+          normalized
+        );
+        if (res?.jsx_code) {
+          const updatedCode = {
+            ...codeSnippets,
+            jsx: res.jsx_code,
+            tailwind: extractRenderableHtmlFromJsx(res.jsx_code, ''),
+          };
+          setCodeSnippets(updatedCode);
+          setHasRefinedJsx(true);
+          autoSaveCurrentAst(elements, updatedCode, projectName, normalized);
+          return;
+        }
+      } catch {
+        // Gracefully fall back to deterministic multi-theme AST generator when offline/no key
+      } finally {
+        setIsRefining(false);
+      }
+    }
+
+    const regenerated = generateJsxAndTailwind(elements, projectName, normalized);
+    setCodeSnippets(regenerated);
+    if (previewMode === 'vlm') {
+      setHasRefinedJsx(true);
+    }
+    autoSaveCurrentAst(elements, regenerated, projectName, normalized);
+  };
+
+  // Iterative AI Refinement Handler
+  const handleRefineUi = async (e, presetInstruction = null) => {
+    if (e) e.preventDefault();
+    const instruction = (presetInstruction ?? refineInput).trim();
+    if (!instruction || isRefining || !codeSnippets.jsx) return;
+
+    setRefineError('');
+    setIsRefining(true);
+    try {
+      let targetTheme = activeTheme;
+      const low = instruction.toLowerCase();
+      if (low.includes('light mode') || low.includes('clean light')) {
+        targetTheme = 'clean_light';
+        setActiveTheme('clean_light');
+      } else if (low.includes('vibrant') || low.includes('purple') || low.includes('brand theme')) {
+        targetTheme = 'vibrant_brand';
+        setActiveTheme('vibrant_brand');
+      } else if (low.includes('dark mode') || low.includes('modern dark')) {
+        targetTheme = 'modern_dark';
+        setActiveTheme('modern_dark');
+      }
+
+      const res = await refineUiCode(codeSnippets.jsx, instruction, targetTheme);
+      if (res?.jsx_code) {
+        const updatedCode = {
+          ...codeSnippets,
+          jsx: res.jsx_code,
+          tailwind: extractRenderableHtmlFromJsx(res.jsx_code, ''),
+        };
+        setCodeSnippets(updatedCode);
+        setHasRefinedJsx(true);
+        setPreviewMode('vlm');
+        setRefineInput('');
+        autoSaveCurrentAst(elements, updatedCode, projectName, targetTheme);
+        setToastMessage('UI refined with AI');
+        setShowToast(true);
+        setTimeout(() => setShowToast(false), 3000);
+      }
+    } catch (err) {
+      setRefineError(err.message || 'Failed to refine UI.');
+    } finally {
+      setIsRefining(false);
+    }
   };
 
   // Save Project Handler
@@ -603,14 +815,31 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
             <p className="text-xs text-zinc-400">Click any rendered element below to edit text, swap types, or delete from the layout.</p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
+          <div className="flex items-center gap-2.5 flex-wrap text-xs font-mono text-zinc-400">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/10 font-sans">
+              {themeOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleThemeSwitch(opt.id)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+                    activeTheme === opt.id
+                      ? 'bg-white/10 text-white border border-white/15 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
             <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.02] border border-white/5">
               <Layers className="w-3.5 h-3.5 text-cyan-400" />
               <span>{elements.length} Components</span>
             </span>
             <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.02] border border-white/5 text-pink-400">
               <Cpu className="w-3.5 h-3.5" />
-              <span>YOLOv8 + CV Engine</span>
+              <span>{isVlmEngine ? 'Gemini VLM' : 'YOLOv8 + CV'}</span>
             </span>
           </div>
         </div>
@@ -673,14 +902,14 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">Interactive Sandbox</span>
-                {isVlmEngine && (
+                {(isVlmEngine || hasRefinedJsx) && (
                   <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/10 text-[10px] font-mono">
                     <button
                       type="button"
                       onClick={() => setPreviewMode('vlm')}
                       className={`px-2 py-1 rounded-md transition-all cursor-pointer ${previewMode === 'vlm' ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400 hover:text-white'}`}
                     >
-                      VLM Render
+                      Live Render
                     </button>
                     <button
                       type="button"
@@ -727,24 +956,24 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                 <span className="text-[10px] font-mono text-zinc-500">Click elements to inspect</span>
               </div>
 
-              <div className="flex-1 p-6 flex items-center justify-center bg-[#08090e]" onClick={() => setSelectedElementIndex(null)}>
-                {previewMode === 'vlm' && isVlmEngine && codeSnippets.jsx ? (
+              <div className={`flex-1 p-6 flex items-center justify-center ${activeTheme === 'clean_light' ? 'bg-slate-100' : activeTheme === 'vibrant_brand' ? 'bg-[#4c1d95]' : 'bg-[#0b0f19]'}`} onClick={() => setSelectedElementIndex(null)}>
+                {previewMode === 'vlm' && (isVlmEngine || hasRefinedJsx) && codeSnippets.jsx ? (
                   <div className={`transition-all duration-300 w-full ${
                     deviceView === 'mobile' ? 'max-w-[320px]' : deviceView === 'tablet' ? 'max-w-[540px]' : 'max-w-full'
                   }`}>
                     <iframe
                       title="VLM High-Fidelity Preview"
                       sandbox="allow-scripts"
-                      srcDoc={buildSandboxedPreviewDoc(codeSnippets.jsx, codeSnippets.tailwind)}
-                      className="w-full min-h-[460px] rounded-2xl border border-white/10 bg-[#08090e]"
+                      srcDoc={buildSandboxedPreviewDoc(codeSnippets.jsx, codeSnippets.tailwind, activeTheme)}
+                      className="w-full min-h-[540px] rounded-2xl border border-white/10 bg-transparent"
                     />
                   </div>
                 ) : (
                 <div className={`transition-all duration-300 w-full ${
                   deviceView === 'mobile' ? 'max-w-[280px]' : deviceView === 'tablet' ? 'max-w-[340px]' : 'max-w-sm'
                 }`}>
-                  <div className="w-full bg-[#090b10]/95 border border-white/10 text-white rounded-3xl shadow-2xl p-6 space-y-4 backdrop-blur-xl">
-                    <h3 className="text-lg font-bold tracking-tight text-center text-white">{projectName}</h3>
+                  <div className={`w-full p-6 space-y-4 ${THEME_PALETTES[activeTheme]?.card || 'rounded-3xl bg-[#090b10]/95 border border-white/10 shadow-2xl'}`}>
+                    <h3 className={`text-lg font-bold tracking-tight text-center ${activeTheme === 'clean_light' ? 'text-slate-900' : 'text-white'}`}>{projectName}</h3>
                     {elements && elements.length > 0 ? (
                       elements.map((el, i) => {
                         const isSelected = selectedElementIndex === i;
@@ -838,16 +1067,17 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                 const ph = el.placeholder || cleanText || '';
                                 const isPwd = el.type === 'password' || ph.toLowerCase().includes('password') || (rawLbl && rawLbl.toLowerCase().includes('password'));
                                 const isEmail = el.type === 'email' || ph.toLowerCase().includes('email') || ph.includes('@') || (rawLbl && rawLbl.toLowerCase().includes('email'));
-                                const labelText = rawLbl || (isEmail ? 'Email Address' : isPwd ? 'Password' : 'Input Field');
-                                const placeholder = ph || (isEmail ? 'you@example.com' : isPwd ? '••••••••' : `Enter ${labelText.toLowerCase()}...`);
+                                const labelText = rawLbl || (isEmail ? 'Email Address' : isPwd ? 'Password' : 'Full Name');
+                                const placeholder = ph || (isEmail ? 'alex@company.com' : isPwd ? '••••••••' : `Enter ${labelText.toLowerCase()}...`);
+                                const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.modern_dark;
                                 return (
                                   <div className="w-full space-y-1.5">
-                                    <label className="block text-xs font-medium text-zinc-300">{labelText}</label>
+                                    <label className={pal.label}>{labelText}</label>
                                     <input
                                       type={isPwd ? "password" : isEmail ? "email" : "text"}
                                       placeholder={placeholder}
                                       readOnly
-                                      className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 pointer-events-none"
+                                      className={`w-full px-3.5 py-2.5 rounded-xl pointer-events-none ${pal.input}`}
                                     />
                                   </div>
                                 );
@@ -969,11 +1199,51 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
               <div className="px-4 py-2 bg-black/30 border-t border-white/5 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 className="w-3 h-3" />
-                  <span>{previewMode === 'vlm' && isVlmEngine ? 'Gemini VLM High-Fidelity JSX' : 'Deterministic AST Renderer'}</span>
+                  <span>{previewMode === 'vlm' && (isVlmEngine || hasRefinedJsx) ? 'Live Interactive JSX Preview' : 'Deterministic AST Renderer'}</span>
                 </span>
-                <span className="text-zinc-500">{previewMode === 'vlm' && isVlmEngine ? 'Live Tailwind Sandbox' : 'Interactive Canvas'}</span>
+                <span className="text-zinc-500">{previewMode === 'vlm' && (isVlmEngine || hasRefinedJsx) ? 'Live Tailwind Sandbox' : 'Interactive Canvas'}</span>
               </div>
             </div>
+
+            {/* Compact Refine UI with AI Bar */}
+            <form
+              onSubmit={(e) => handleRefineUi(e)}
+              className="p-3 rounded-2xl bg-white/[0.02] border border-white/10 space-y-2.5"
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500/20 to-fuchsia-500/20 border border-cyan-500/30 flex items-center justify-center shrink-0">
+                  <Wand2 className="w-3.5 h-3.5 text-cyan-400" />
+                </div>
+                <input
+                  type="text"
+                  value={refineInput}
+                  onChange={(e) => setRefineInput(e.target.value)}
+                  disabled={isRefining}
+                  placeholder='Refine UI with AI... (e.g., "Make it light mode", "Add a Google login button")'
+                  className="flex-1 bg-white/[0.04] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-400 disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={isRefining || !refineInput.trim()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold text-white shadow-[0_0_15px_rgba(6,182,212,0.25)] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                >
+                  {isRefining ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Refining...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Refine</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {refineError && (
+                <p className="text-[11px] font-mono text-rose-400 px-1">{refineError}</p>
+              )}
+            </form>
           </div>
 
           {/* RIGHT: Generated Code Tabs & Actions */}

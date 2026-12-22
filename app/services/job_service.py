@@ -258,8 +258,13 @@ class JobQueueService:
             self.purge_expired_jobs()
             self._jobs[job_id] = job_record
 
-        # Dispatch execution to background worker pool
-        self._executor.submit(self._worker_execute, job_id, file_bytes, filename, theme)
+        # Dispatch execution to background worker pool; roll back record on submission failure
+        try:
+            self._executor.submit(self._worker_execute, job_id, file_bytes, filename, theme)
+        except Exception:
+            with self._lock:
+                self._jobs.pop(job_id, None)
+            raise
         return job_record
 
     def _worker_execute(self, job_id: str, file_bytes: bytes, filename: Optional[str], theme: str = "modern_dark"):

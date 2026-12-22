@@ -7,6 +7,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request, Q
 from fastapi.responses import StreamingResponse
 
 from app.core.limiter import limiter
+from app.core.security_validation import validate_uploaded_sketch, MAX_FILE_SIZE_BYTES
 from app.services.file_service import (
     validate_and_sanitize_upload,
     read_uploaded_file,
@@ -44,7 +45,7 @@ ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
     response_model=Union[SketchPredictResponse, JobCreateResponse],
     status_code=status.HTTP_200_OK
 )
-@limiter.limit("20/minute")
+@limiter.limit("10/minute")
 async def predict_sketch(
     request: Request,
     file: UploadFile = File(...),
@@ -54,26 +55,21 @@ async def predict_sketch(
 ):
     """
     End-to-End Prediction Endpoint:
-      1. Validates upload size (8MB max), binary magic bytes, and Pillow decompression bombs.
+      1. Validates upload size (10MB max), MIME allowlist, magic bytes, and Pillow integrity/dimensions.
       2. If ?async=true: returns an asynchronous job ID for polling.
       3. If ?async=false (default): executes synchronous inference and returns production code.
     """
     active_theme = normalize_theme(theme_form or theme_query)
-    content_type = (file.content_type or "").lower()
-    ext = Path(file.filename or "").suffix.lower()
-
-    if content_type not in ALLOWED_MIME_TYPES and ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file format ({content_type or ext}). Please upload a PNG, JPEG, or WEBP image."
-        )
 
     try:
-        contents = await file.read()
+        contents = await file.read(MAX_FILE_SIZE_BYTES + 1)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to read uploaded file: {str(exc)}")
 
-    # Enforce buffer overflow, magic byte, and decompression bomb guardrails
+    # Enforce strict MIME, 10MB size, magic bytes, PIL.verify(), and max dimension (8000x8000) guardrails
+    validate_uploaded_sketch(contents, file.content_type or "")
+
+    # Sanitize filename, enforce pixel bomb check, and decode with OpenCV
     safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
 
     # Branch 1: Asynchronous Job Enqueue
@@ -98,7 +94,7 @@ async def predict_sketch(
     response_model=JobCreateResponse,
     status_code=status.HTTP_202_ACCEPTED
 )
-@limiter.limit("20/minute")
+@limiter.limit("10/minute")
 async def predict_sketch_async(
     request: Request,
     file: UploadFile = File(...),
@@ -110,20 +106,13 @@ async def predict_sketch_async(
       Validates upload safety guardrails and returns a tracking job ID.
     """
     active_theme = normalize_theme(theme_form or theme_query)
-    content_type = (file.content_type or "").lower()
-    ext = Path(file.filename or "").suffix.lower()
-
-    if content_type not in ALLOWED_MIME_TYPES and ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported file format ({content_type or ext}). Please upload a PNG, JPEG, or WEBP image."
-        )
 
     try:
-        contents = await file.read()
+        contents = await file.read(MAX_FILE_SIZE_BYTES + 1)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to read uploaded file: {str(exc)}")
 
+    validate_uploaded_sketch(contents, file.content_type or "")
     safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
     job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
 
@@ -235,7 +224,7 @@ async def export_project_zip(request: Request, payload: ExportZipRequest):
     response_model=RefineUiResponse,
     status_code=status.HTTP_200_OK
 )
-@limiter.limit("30/minute")
+@limiter.limit("20/minute")
 async def refine_sketch_ui(request: Request, payload: RefineUiRequest):
     """
     Iterative AI UI Refinement Endpoint:

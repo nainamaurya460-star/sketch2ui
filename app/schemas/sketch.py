@@ -1,5 +1,6 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional
+import re
+from pydantic import BaseModel, Field, field_validator
+from typing import List, Literal, Optional
 
 class BoundingBox(BaseModel):
     x: int
@@ -66,10 +67,20 @@ class SketchPredictResponse(BaseModel):
     }
 
 
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 class RefineUiRequest(BaseModel):
-    current_jsx: str
-    instruction: str
-    theme: str = "modern_dark"
+    current_jsx: str = Field(..., max_length=100000)
+    instruction: str = Field(..., min_length=2, max_length=500)
+    theme: Literal["modern_dark", "clean_light", "vibrant_brand"] = "modern_dark"
+
+    @field_validator("instruction", mode="before")
+    @classmethod
+    def sanitize_instruction(cls, value: object) -> object:
+        if isinstance(value, str):
+            return CONTROL_CHAR_RE.sub("", value).strip()
+        return value
 
 
 class RefineUiResponse(BaseModel):

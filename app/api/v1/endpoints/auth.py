@@ -1,8 +1,10 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.limiter import limiter
 from app.core.security import (
     verify_password,
     get_password_hash,
@@ -18,7 +20,8 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
 @router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def signup(payload: UserCreate, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def signup(request: Request, payload: UserCreate, db: Session = Depends(get_db)):
     """
     Registers a new user account, hashes credentials securely,
     and returns a signed JWT access token.
@@ -37,9 +40,19 @@ def signup(payload: UserCreate, db: Session = Depends(get_db)):
         hashed_password=hashed_pw,
         name=payload.name.strip() if payload.name else email_clean.split("@")[0]
     )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    try:
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this email address already exists"
+        )
+    except Exception:
+        db.rollback()
+        raise
 
     token = create_access_token(data={"sub": str(new_user.id), "email": new_user.email})
     return TokenResponse(
@@ -50,7 +63,8 @@ def signup(payload: UserCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: UserLogin, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def login(request: Request, payload: UserLogin, db: Session = Depends(get_db)):
     """
     Authenticates user credentials and issues a JWT access token.
     """

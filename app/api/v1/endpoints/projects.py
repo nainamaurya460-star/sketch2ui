@@ -101,9 +101,13 @@ def create_project(
         jsx_code=payload.jsx_code or "",
         tailwind_code=payload.tailwind_code or ""
     )
-    db.add(new_project)
-    db.commit()
-    db.refresh(new_project)
+    try:
+        db.add(new_project)
+        db.commit()
+        db.refresh(new_project)
+    except Exception:
+        db.rollback()
+        raise
     return new_project
 
 
@@ -151,19 +155,23 @@ def update_project(
     guest_id = _normalize_guest_session_id(x_guest_session_id)
     _authorize_project_access(project, current_user, guest_id, action="modify")
 
-    if payload.title is not None:
-        project.title = payload.title
-    if payload.thumbnail_url is not None:
-        project.thumbnail_url = payload.thumbnail_url
-    if payload.ast_json is not None:
-        project.ast_json = payload.ast_json
-    if payload.jsx_code is not None:
-        project.jsx_code = payload.jsx_code
-    if payload.tailwind_code is not None:
-        project.tailwind_code = payload.tailwind_code
+    try:
+        if payload.title is not None:
+            project.title = payload.title
+        if payload.thumbnail_url is not None:
+            project.thumbnail_url = payload.thumbnail_url
+        if payload.ast_json is not None:
+            project.ast_json = payload.ast_json
+        if payload.jsx_code is not None:
+            project.jsx_code = payload.jsx_code
+        if payload.tailwind_code is not None:
+            project.tailwind_code = payload.tailwind_code
 
-    db.commit()
-    db.refresh(project)
+        db.commit()
+        db.refresh(project)
+    except Exception:
+        db.rollback()
+        raise
     return project
 
 
@@ -187,8 +195,12 @@ def delete_project(
     guest_id = _normalize_guest_session_id(x_guest_session_id)
     _authorize_project_access(project, current_user, guest_id, action="delete")
 
-    db.delete(project)
-    db.commit()
+    try:
+        db.delete(project)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "status": "success",
         "message": f"Project '{project_id}' deleted successfully",

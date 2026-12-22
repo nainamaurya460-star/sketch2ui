@@ -12,7 +12,7 @@ from fastapi import HTTPException, status
 logger = logging.getLogger(__name__)
 
 # Security & Concurrency Guardrail Thresholds
-MAX_FILE_SIZE = 8 * 1024 * 1024  # 8 Megabytes maximum upload size
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 Megabytes maximum upload size
 MAX_IMAGE_PIXELS = 10_000_000     # 10 Megapixels maximum decompression threshold
 
 # Configure Pillow to detect decompression bomb vulnerabilities
@@ -116,7 +116,7 @@ def validate_image_safety(contents: bytes) -> Tuple[int, int]:
 def validate_and_sanitize_upload(file_bytes: bytes, filename: Optional[str] = None) -> Tuple[bytes, str, np.ndarray]:
     """
     Comprehensive upload gatekeeper enforcing:
-      1. Max file payload size (8MB).
+      1. Max file payload size (10MB).
       2. Authentic binary magic byte verification.
       3. Pillow decompression bomb & resolution guardrails.
       4. Safe alphanumeric filename sanitization.
@@ -126,7 +126,7 @@ def validate_and_sanitize_upload(file_bytes: bytes, filename: Optional[str] = No
     if len(file_bytes) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
-            detail=f"Uploaded file size ({len(file_bytes)} bytes) exceeds the maximum allowed limit of 8MB."
+            detail=f"Uploaded file size ({len(file_bytes)} bytes) exceeds the maximum allowed limit of 10MB."
         )
 
     # 2. Magic byte validation

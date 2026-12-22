@@ -1,4 +1,6 @@
+import logging
 import os
+import uuid
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +9,8 @@ import cv2
 import numpy as np
 from pydantic import BaseModel
 from typing import List
+
+logger = logging.getLogger(__name__)
 
 # Services & Schemas Imports
 from app.services.cv_engine import preprocess_sketch
@@ -27,17 +31,52 @@ app = FastAPI(
 # Attach Slowapi Rate Limiter to app state
 app.state.limiter = limiter
 
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_custom_handler(request: Request, exc: RateLimitExceeded):
     response = JSONResponse(
         status_code=429,
         content={
-            "error": "Too Many Requests",
-            "message": "Too Many Requests. Please wait a moment.",
-            "detail": f"Rate limit exceeded: {exc.detail}"
+            "detail": "Rate limit exceeded. Please wait before retrying.",
+            "error_code": "RATE_LIMITED",
         }
     )
     response.headers["Retry-After"] = "60"
+    return response
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    error_reference_id = str(uuid.uuid4())
+    logger.exception(
+        "[ErrorRef %s] Unhandled exception on %s %s",
+        error_reference_id,
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "An internal error occurred.",
+            "error_reference_id": error_reference_id,
+        },
+        headers=SECURITY_HEADERS,
+    )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api") or request.url.path in ("/", "/health"):
+        response.headers["X-Frame-Options"] = "DENY"
     return response
 
 # CORS Setup: dynamically read ALLOWED_ORIGINS env var (comma-separated), falling back to local dev origins
@@ -126,19 +165,16 @@ async def detect_contours(file: UploadFile = File(...)):
             "bounding_boxes": boxes
         }
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Image processing failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        raise
 
 @app.post("/api/v1/predict", tags=["Prediction Engine"])
 def predict_ui_elements(payload: BoundingBoxRequest):
     """
     Predict UI components based on bounding box coordinates using geometry heuristics.
     """
-    try:
-        if not payload.boxes:
-            raise HTTPException(status_code=400, detail="Bounding boxes list cannot be empty")
-            
-        result = process_ui_pipeline(payload.boxes)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    if not payload.boxes:
+        raise HTTPException(status_code=400, detail="Bounding boxes list cannot be empty")
+    return process_ui_pipeline(payload.boxes)

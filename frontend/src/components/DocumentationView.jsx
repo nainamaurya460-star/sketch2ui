@@ -103,11 +103,13 @@ export default function DocumentationView({ onNavigate }) {
               <span className="font-semibold tracking-wider text-base text-white">Sketch2UI</span>
             </div>
             <button 
+              type="button"
               onClick={() => onNavigate('landing')} 
               title="Back to Landing"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Back to landing page"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 

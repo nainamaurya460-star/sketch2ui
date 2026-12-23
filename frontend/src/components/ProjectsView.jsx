@@ -137,11 +137,13 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
               <span className="font-semibold tracking-wider text-base text-white">Sketch2UI</span>
             </div>
             <button 
+              type="button"
               onClick={() => onNavigate('landing')} 
               title="Back to Landing"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Back to landing page"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -210,11 +212,13 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                   <span className="text-[10px] font-mono uppercase tracking-wider font-semibold">Cloud Synced</span>
                 </div>
                 <button
+                  type="button"
                   onClick={logout}
                   title="Sign Out"
-                  className="p-1 rounded text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                  aria-label="Sign out"
+                  className="p-1 rounded text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
-                  <LogOut className="w-3 h-3" />
+                  <LogOut className="w-3 h-3" aria-hidden="true" />
                 </button>
               </div>
               <p className="text-xs font-medium text-white truncate">{user?.name || user?.email}</p>
@@ -282,29 +286,35 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
 
             {/* Refresh Button */}
             <button
+              type="button"
               onClick={loadProjects}
               title="Refresh projects"
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Refresh projects list"
+              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </button>
 
             {/* Search Input */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <label htmlFor="projects-search-input" className="sr-only">Search projects by name or component count</label>
               <input 
+                id="projects-search-input"
                 type="text" 
                 placeholder="Search name or count..." 
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500/60 focus:bg-white/[0.08] transition-all w-52 md:w-64"
+                className="pl-8 pr-8 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-400 outline-none focus:border-cyan-500/60 focus-visible:ring-2 focus-visible:ring-cyan-400 focus:bg-white/[0.08] transition-all w-52 md:w-64"
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                  aria-label="Clear search query"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -355,13 +365,17 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filtered.map((proj) => (
-                <div
+                <article
                   key={proj.id}
-                  onClick={() => onViewDetails ? onViewDetails(proj) : onOpenProject(proj)}
-                  className="group relative rounded-2xl border border-white/10 bg-[#090b10]/80 hover:border-cyan-500/40 hover:bg-[#0d1017] transition-all duration-200 cursor-pointer flex flex-col overflow-hidden shadow-xl"
+                  className="group relative rounded-2xl border border-white/10 bg-[#090b10]/80 hover:border-cyan-500/40 hover:bg-[#0d1017] transition-all duration-200 flex flex-col overflow-hidden shadow-xl"
                 >
                   {/* Real Sketch Thumbnail */}
-                  <div className="aspect-[16/10] bg-black/60 border-b border-white/5 relative overflow-hidden flex items-center justify-center p-3">
+                  <button
+                    type="button"
+                    onClick={() => onViewDetails ? onViewDetails(proj) : onOpenProject(proj)}
+                    aria-label={`View details for ${proj.name}`}
+                    className="aspect-[16/10] w-full bg-black/60 border-b border-white/5 relative overflow-hidden flex items-center justify-center p-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-inset"
+                  >
                     {proj.thumbnail || proj.preview ? (
                       <img
                         src={proj.thumbnail || proj.preview}
@@ -369,8 +383,8 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                         className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
-                      <div className="flex flex-col items-center gap-2 text-zinc-600">
-                        <Layers className="w-8 h-8" />
+                      <div className="flex flex-col items-center gap-2 text-zinc-500">
+                        <Layers className="w-8 h-8" aria-hidden="true" />
                         <span className="text-[10px] font-mono uppercase tracking-wider">No Sketch Image</span>
                       </div>
                     )}
@@ -379,7 +393,7 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                     <div className="absolute top-3 right-3 flex items-center gap-1.5">
                       {proj.isCloud && (
                         <span className="px-1.5 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-500/30 text-cyan-400 font-mono text-[9px] backdrop-blur-md flex items-center gap-1">
-                          <Cloud className="w-2.5 h-2.5" />
+                          <Cloud className="w-2.5 h-2.5" aria-hidden="true" />
                           <span>SYNCED</span>
                         </span>
                       )}
@@ -387,17 +401,16 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                         {proj.elements_count || 0} ELMS
                       </span>
                     </div>
-                  </div>
+                  </button>
 
                   {/* Card Content */}
                   <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
                     <div>
                       {editingId === proj.id ? (
-                        <div 
-                          className="flex items-center gap-1.5" 
-                          onClick={(e) => e.stopPropagation()}
-                        >
+                        <div className="flex items-center gap-1.5">
+                          <label htmlFor={`rename-project-${proj.id}`} className="sr-only">New project name</label>
                           <input
+                            id={`rename-project-${proj.id}`}
                             type="text"
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
@@ -406,42 +419,52 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                               if (e.key === 'Escape') handleCancelRename();
                             }}
                             autoFocus
-                            className="flex-1 px-2.5 py-1 rounded-lg bg-black/80 border border-cyan-500 text-xs text-white outline-none"
+                            className="flex-1 px-2.5 py-1 rounded-lg bg-black/80 border border-cyan-500 text-xs text-white outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                           />
                           <button
+                            type="button"
                             onClick={() => handleSaveRename(proj.id)}
-                            className="p-1.5 rounded-md bg-cyan-500/20 text-cyan-400 hover:bg-cyan-500/30 cursor-pointer"
+                            aria-label="Save project name"
+                            className="p-1.5 rounded-md bg-cyan-500/20 text-cyan-400 hover:bg-cyan-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             title="Save name"
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                           <button
+                            type="button"
                             onClick={handleCancelRename}
-                            className="p-1.5 rounded-md bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+                            aria-label="Cancel rename"
+                            className="p-1.5 rounded-md bg-white/5 text-zinc-400 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             title="Cancel"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center justify-between gap-2">
-                          <h4 className="text-sm font-semibold text-white tracking-tight truncate group-hover:text-cyan-300 transition-colors">
-                            {proj.name}
-                          </h4>
                           <button
+                            type="button"
+                            onClick={() => onViewDetails ? onViewDetails(proj) : onOpenProject(proj)}
+                            className="text-left text-sm font-semibold text-white tracking-tight truncate group-hover:text-cyan-300 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          >
+                            {proj.name}
+                          </button>
+                          <button
+                            type="button"
                             onClick={(e) => handleStartRename(proj, e)}
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-white/5 text-zinc-400 hover:text-cyan-400 transition-all cursor-pointer shrink-0"
+                            aria-label={`Rename ${proj.name}`}
+                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md hover:bg-white/5 text-zinc-400 hover:text-cyan-400 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             title="Rename project"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       )}
 
                       {/* Real relative timestamp & component count badge */}
                       <div className="flex items-center justify-between text-xs pt-2">
-                        <span className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500">
-                          <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <span className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                          <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
                           <span>{formatRelativeTime(proj.updatedAt || proj.createdAt)}</span>
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/5 text-zinc-400 font-mono text-[10px]">
@@ -453,27 +476,30 @@ export default function ProjectsView({ onNavigate, onOpenProject, onViewDetails 
                     {/* Card Actions Footer */}
                     <div className="flex items-center justify-between pt-3 border-t border-white/5">
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenProject(proj);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all cursor-pointer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                        <ExternalLink className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                         <span>Open in Studio</span>
                       </button>
 
                       <button
+                        type="button"
                         onClick={(e) => handleDelete(proj.id, e)}
-                        className="p-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/5 hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
+                        aria-label={`Delete project ${proj.name}`}
+                        className="p-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/5 hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                         title="Delete project"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
 
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}

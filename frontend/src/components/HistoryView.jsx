@@ -130,11 +130,13 @@ export default function HistoryView({ onNavigate, onViewDetails }) {
               <span className="font-semibold tracking-wider text-base text-white">Sketch2UI</span>
             </div>
             <button 
+              type="button"
               onClick={() => onNavigate('landing')} 
               title="Back to Landing"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Back to landing page"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -214,20 +216,24 @@ export default function HistoryView({ onNavigate, onViewDetails }) {
 
           {/* Search Input */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <label htmlFor="history-search-input" className="sr-only">Filter history by sketch name</label>
             <input 
+              id="history-search-input"
               type="text" 
               placeholder="Filter by sketch name..." 
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500/60 focus:bg-white/[0.08] transition-all w-56 md:w-72"
+              className="pl-8 pr-8 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-400 outline-none focus:border-cyan-500/60 focus-visible:ring-2 focus-visible:ring-cyan-400 focus:bg-white/[0.08] transition-all w-56 md:w-72"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Clear search query"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -297,13 +303,17 @@ export default function HistoryView({ onNavigate, onViewDetails }) {
                       const summaryChips = getElementSummaryChips(item.detected_elements, item.elements_count);
 
                       return (
-                        <div 
+                        <article 
                           key={item.id} 
-                          onClick={() => onViewDetails ? onViewDetails(item) : onNavigate('projects')}
-                          className="group p-5 rounded-2xl border border-white/10 bg-[#090b10]/80 hover:border-cyan-500/40 hover:bg-[#0c0f17] transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer shadow-lg"
+                          className="group p-5 rounded-2xl border border-white/10 bg-[#090b10]/80 hover:border-cyan-500/40 hover:bg-[#0c0f17] transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg"
                         >
                           {/* Left: Thumbnail & Info */}
-                          <div className="flex items-start md:items-center gap-4 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => onViewDetails ? onViewDetails(item) : onNavigate('projects')}
+                            aria-label={`View details for ${item.name}`}
+                            className="flex items-start md:items-center gap-4 min-w-0 text-left flex-1 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          >
                             
                             {/* Sketch Thumbnail / Icon */}
                             <div className="w-12 h-12 rounded-xl bg-black/60 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
@@ -353,25 +363,27 @@ export default function HistoryView({ onNavigate, onViewDetails }) {
                               </div>
                             </div>
 
-                          </div>
+                          </button>
 
                           {/* Right: Quick Actions */}
                           <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
                             
                             {/* Copy Code */}
                             <button 
+                              type="button"
                               onClick={(e) => handleCopy(item.id, item.generated_code?.jsx, e)} 
-                              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                              aria-label={copiedId === item.id ? `Copied JSX for ${item.name}` : `Copy JSX for ${item.name}`}
+                              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                               title="Copy JSX Code"
                             >
                               {copiedId === item.id ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                                   <span className="text-emerald-400">Copied</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                                  <Copy className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
                                   <span>Copy JSX</span>
                                 </>
                               )}
@@ -379,29 +391,32 @@ export default function HistoryView({ onNavigate, onViewDetails }) {
 
                             {/* View Details */}
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (onViewDetails) onViewDetails(item);
                               }}
-                              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-xs font-medium text-cyan-300 transition-all cursor-pointer shadow-[0_0_10px_rgba(6,182,212,0.1)]"
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-xs font-medium text-cyan-300 transition-all cursor-pointer shadow-[0_0_10px_rgba(6,182,212,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                               title="Inspect Project Details"
                             >
-                              <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                              <ExternalLink className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                               <span>View Details</span>
                             </button>
 
                             {/* Delete Record */}
                             <button 
+                              type="button"
                               onClick={(e) => handleDelete(item.id, e)} 
-                              className="p-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/5 hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
+                              aria-label={`Delete history record ${item.name}`}
+                              className="p-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/5 hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                               title="Delete Record"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
 
                           </div>
 
-                        </div>
+                        </article>
                       );
                     })}
                   </div>

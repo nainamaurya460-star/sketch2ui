@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { 
   X, 
   Trash2, 
@@ -42,30 +42,53 @@ const COLOR_MAP = {
 };
 
 export default function ComponentInspector({ element, onUpdateElement, onDeleteElement, onClose }) {
+  useEffect(() => {
+    if (!element) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [element, onClose]);
+
   if (!element) return null;
 
   const currentType = element.name || 'TextBox';
   const isButton = ['button', 'btn', 'submit'].includes(currentType.toLowerCase());
 
   return (
-    <div className="fixed inset-y-0 right-0 xl:static w-80 border-l border-white/10 bg-[#090b10]/95 backdrop-blur-2xl flex flex-col h-full z-30 shrink-0 shadow-2xl animate-in slide-in-from-right duration-200">
+    <>
+      {/* Mobile/Tablet Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 xl:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        aria-label="Element inspector"
+        className="fixed inset-y-0 right-0 xl:static w-full max-w-[340px] sm:w-80 border-l border-white/10 bg-[#090b10]/95 backdrop-blur-2xl flex flex-col h-full z-40 xl:z-20 shrink-0 shadow-2xl animate-in slide-in-from-right duration-200"
+      >
       
       {/* Header */}
-      <div className="h-14 px-5 border-b border-white/10 flex items-center justify-between shrink-0 bg-white/[0.01]">
+      <div className="min-h-[56px] px-4 sm:px-5 border-b border-white/10 flex items-center justify-between shrink-0 bg-white/[0.01]">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-            <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+            <Sliders className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
           </div>
           <span className="text-xs font-semibold text-white tracking-wide uppercase font-mono">
             Element Inspector
           </span>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          aria-label="Close element inspector"
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           title="Close Inspector"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -92,11 +115,12 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
 
         {/* 1. Component Type Dropdown */}
         <div className="space-y-2">
-          <label className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
-            <Layers className="w-3 h-3 text-cyan-400" />
+          <label htmlFor="inspector-component-type" className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
+            <Layers className="w-3 h-3 text-cyan-400" aria-hidden="true" />
             <span>Swap Component Type</span>
           </label>
           <select
+            id="inspector-component-type"
             value={currentType}
             onChange={(e) => {
               const newType = e.target.value;
@@ -106,7 +130,7 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
                 color: COLOR_MAP[newType.toLowerCase()] || 'bg-cyan-500'
               });
             }}
-            className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500/50 cursor-pointer"
+            className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500/50 focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
           >
             {COMPONENT_TYPES.map(type => (
               <option key={type.value} value={type.value} className="bg-[#090b10] text-white">
@@ -118,31 +142,33 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
 
         {/* 2. Text / Placeholder Input */}
         <div className="space-y-2">
-          <label className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
-            <Type className="w-3 h-3 text-cyan-400" />
+          <label htmlFor="inspector-element-text" className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
+            <Type className="w-3 h-3 text-cyan-400" aria-hidden="true" />
             <span>{isButton ? 'Button Label' : 'Label / Placeholder Text'}</span>
           </label>
           <input
+            id="inspector-element-text"
             type="text"
             value={element.text || ''}
             placeholder={isButton ? 'e.g. Submit, Cancel' : 'e.g. Enter your email...'}
             onChange={(e) => onUpdateElement({ text: e.target.value })}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-cyan-500/50 focus-visible:ring-2 focus-visible:ring-cyan-400"
           />
         </div>
 
         {/* 3. Button Variant Toggle */}
         {isButton && (
           <div className="space-y-2">
-            <label className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
-              <Palette className="w-3 h-3 text-cyan-400" />
+            <span className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
+              <Palette className="w-3 h-3 text-cyan-400" aria-hidden="true" />
               <span>Button Variant</span>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+            </span>
+            <div role="group" aria-label="Button variant" className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                aria-pressed={element.variant !== 'secondary'}
                 onClick={() => onUpdateElement({ variant: 'primary' })}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   (element.variant !== 'secondary')
                     ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/20'
                     : 'bg-white/5 text-zinc-400 border border-white/10 hover:text-white'
@@ -152,8 +178,9 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
               </button>
               <button
                 type="button"
+                aria-pressed={element.variant === 'secondary'}
                 onClick={() => onUpdateElement({ variant: 'secondary' })}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   element.variant === 'secondary'
                     ? 'border border-cyan-400 text-cyan-400 bg-cyan-500/10'
                     : 'bg-white/5 text-zinc-400 border border-white/10 hover:text-white'
@@ -184,14 +211,17 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
       {/* Footer Actions */}
       <div className="p-5 border-t border-white/10 bg-[#090b10] shrink-0 space-y-2">
         <button
+          type="button"
           onClick={() => onDeleteElement(element.id || element)}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-semibold transition-all cursor-pointer"
+          aria-label={`Delete ${currentType} component`}
+          className="w-full min-h-[40px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Delete Component</span>
         </button>
       </div>
 
-    </div>
+      </aside>
+    </>
   );
 }

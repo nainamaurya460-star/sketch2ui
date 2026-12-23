@@ -27,6 +27,8 @@ import {
   ArrowLeft,
   AlertCircle,
   RefreshCw,
+  Menu,
+  X,
 } from "lucide-react";
 
 export default function StudioWorkspace({
@@ -52,6 +54,7 @@ export default function StudioWorkspace({
   const [processingProgress, setProcessingProgress] = useState(15);
   const [activeJob, setActiveJob] = useState(null);
   const [selectedTheme, setSelectedTheme] = useState(initialProject?.theme || "clean_light");
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const themeOptions = [
     { id: "clean_light", label: "Clean Light", dotClass: "bg-blue-500" },
@@ -354,19 +357,21 @@ export default function StudioWorkspace({
           <div className="flex items-center justify-center gap-3 pt-2">
             {lastUploadedFile && (
               <button
+                type="button"
                 onClick={() => handleFile(lastUploadedFile)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Retry Conversion</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Back to Upload</span>
             </button>
           </div>
@@ -379,7 +384,7 @@ export default function StudioWorkspace({
   // DEFAULT UPLOAD VIEW
   // --------------------------------------------------
   return (
-    <div className="flex h-screen bg-[#070709] text-white overflow-hidden">
+    <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen bg-[#070709] text-white overflow-x-hidden lg:overflow-hidden">
       {/* Live Camera Scanner Modal */}
       <CameraCaptureModal
         isOpen={isCameraModalOpen}
@@ -390,37 +395,70 @@ export default function StudioWorkspace({
         }}
       />
 
+      {/* Mobile/Tablet Sidebar Backdrop */}
+      {isSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 lg:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* SIDEBAR */}
-      <aside className="w-64 border-r border-white/10 bg-[#090b10]/90 backdrop-blur-2xl flex flex-col justify-between p-5 z-20 shrink-0">
+      <aside
+        aria-label="Studio sidebar"
+        className={`fixed inset-y-0 left-0 z-40 lg:static lg:z-20 w-72 lg:w-64 border-r border-white/10 bg-[#090b10]/95 lg:bg-[#090b10]/90 backdrop-blur-2xl flex flex-col justify-between p-5 shrink-0 transition-transform duration-200 ease-out overflow-y-auto ${
+          isSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
         <div className="space-y-6">
           {/* Logo */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-400 to-pink-500 flex items-center justify-center shadow-[0_0_15px_#22d3ee]">
-                <Sparkles className="w-4 h-4 text-black font-bold" />
+                <Sparkles className="w-4 h-4 text-black font-bold" aria-hidden="true" />
               </div>
               <span className="font-semibold tracking-wider text-base text-white">
                 Sketch2UI
               </span>
             </div>
 
-            {onBack && (
+            <div className="flex items-center gap-1.5">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSidebarOpen(false);
+                    onBack();
+                  }}
+                  title="Back to Landing"
+                  aria-label="Back to landing page"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
               <button
-                onClick={onBack}
-                title="Back to Landing"
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+                type="button"
+                onClick={() => setIsSidebarOpen(false)}
+                aria-label="Close navigation menu"
+                className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
-            )}
+            </div>
           </div>
 
           {/* New Project Button */}
           <button
-            onClick={handleReset}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer"
+            type="button"
+            onClick={() => {
+              setIsSidebarOpen(false);
+              handleReset();
+            }}
+            className="w-full min-h-[40px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             <span>New Project</span>
           </button>
 
@@ -429,25 +467,38 @@ export default function StudioWorkspace({
             <p className="text-[10px] uppercase font-mono tracking-widest text-zinc-500 px-3">
               Workspace
             </p>
-            <nav className="space-y-0.5 pt-1">
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs font-medium cursor-pointer">
-                <Layout className="w-4 h-4" />
+            <nav aria-label="Workspace navigation" className="space-y-0.5 pt-1">
+              <button
+                type="button"
+                aria-current="page"
+                onClick={() => setIsSidebarOpen(false)}
+                className="w-full min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              >
+                <Layout className="w-4 h-4" aria-hidden="true" />
                 <span>Workspace</span>
               </button>
 
               <button
-                onClick={() => onNavigate && onNavigate("projects")}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsSidebarOpen(false);
+                  if (onNavigate) onNavigate("projects");
+                }}
+                className="w-full min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <FolderGit2 className="w-4 h-4" />
+                <FolderGit2 className="w-4 h-4" aria-hidden="true" />
                 <span>Projects</span>
               </button>
 
               <button
-                onClick={() => onNavigate && onNavigate("history")}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsSidebarOpen(false);
+                  if (onNavigate) onNavigate("history");
+                }}
+                className="w-full min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <History className="w-4 h-4" />
+                <History className="w-4 h-4" aria-hidden="true" />
                 <span>History</span>
               </button>
             </nav>
@@ -458,13 +509,16 @@ export default function StudioWorkspace({
             <p className="text-[10px] uppercase font-mono tracking-widest text-zinc-500 px-3">
               Resources
             </p>
-            <nav className="space-y-0.5 pt-1">
+            <nav aria-label="Resources navigation" className="space-y-0.5 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigate && onNavigate("docs")}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer"
+                onClick={() => {
+                  setIsSidebarOpen(false);
+                  if (onNavigate) onNavigate("docs");
+                }}
+                className="w-full min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <BookOpen className="w-4 h-4" />
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
                 <span>Documentation</span>
               </button>
 
@@ -472,17 +526,21 @@ export default function StudioWorkspace({
                 href="https://github.com/nainamaurya460-star/sketch2ui"
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all"
+                className="min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <GitBranch className="w-4 h-4" />
+                <GitBranch className="w-4 h-4" aria-hidden="true" />
                 <span>GitHub</span>
               </a>
 
               <button
-                onClick={() => onNavigate && onNavigate("settings")}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsSidebarOpen(false);
+                  if (onNavigate) onNavigate("settings");
+                }}
+                className="w-full min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.04] text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <Settings className="w-4 h-4" />
+                <Settings className="w-4 h-4" aria-hidden="true" />
                 <span>Settings</span>
               </button>
             </nav>
@@ -490,9 +548,9 @@ export default function StudioWorkspace({
         </div>
 
         {/* Bottom Card */}
-        <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
+        <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2 mt-6">
           <div className="w-6 h-6 rounded-md bg-gradient-to-tr from-cyan-400 to-pink-500 flex items-center justify-center">
-            <Sparkles className="w-3 h-3 text-black font-bold" />
+            <Sparkles className="w-3 h-3 text-black font-bold" aria-hidden="true" />
           </div>
           <p className="text-xs font-medium text-white leading-tight">
             Turn your ideas into real interfaces.
@@ -504,69 +562,87 @@ export default function StudioWorkspace({
       </aside>
 
       {/* MAIN CONTENT AREA */}
-      <div className="flex-1 flex flex-col overflow-y-auto">
+      <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden">
         {/* Header */}
-        <header className="h-16 border-b border-white/10 bg-[#070709]/80 backdrop-blur-xl px-8 flex items-center justify-between sticky top-0 z-10 shrink-0">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg">
-            <span className="text-xs text-zinc-400">✏️</span>
-            <span className="text-sm font-medium text-zinc-200">
-              Untitled Project
-            </span>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-          </div>
-
-          <div className="flex items-center gap-3">
+        <header className="min-h-[64px] border-b border-white/10 bg-[#070709]/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 transition-all cursor-pointer"
+              onClick={() => setIsSidebarOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <Save className="w-3.5 h-3.5" />
+              <Menu className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <div className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-lg min-w-0">
+              <span className="text-xs text-zinc-400 shrink-0" aria-hidden="true">✏️</span>
+              <span className="text-sm font-medium text-zinc-200 truncate">
+                Untitled Project
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto flex-nowrap sm:flex-wrap max-w-full">
+            <button
+              type="button"
+              aria-label="Save project"
+              className="min-h-[38px] shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-300 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Save className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Save</span>
             </button>
 
             <button
               type="button"
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-medium text-white shadow-[0_0_15px_rgba(6,182,212,0.3)] transition-all cursor-pointer"
+              aria-label="Export generated code"
+              className="min-h-[38px] shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-medium text-white shadow-[0_0_15px_rgba(6,182,212,0.3)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export</span>
-              <ChevronDown className="w-3.5 h-3.5" />
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </header>
 
         {/* Content Body */}
-        <main className="p-8 max-w-5xl mx-auto w-full space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
+        <main className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full min-w-0 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-md bg-blue-600 text-white font-mono text-xs flex items-center justify-center font-bold">
+                <span className="w-6 h-6 rounded-md bg-blue-600 text-white font-mono text-xs flex items-center justify-center font-bold shrink-0">
                   1
                 </span>
                 <h2 className="text-lg font-semibold text-white">
                   Upload Your Sketch
                 </h2>
               </div>
-              <p className="text-xs text-zinc-400 pl-9">
+              <p className="text-xs text-zinc-400 pl-8.5">
                 Turn your wireframe into a beautiful, responsive UI.
               </p>
             </div>
 
             {/* 3-Pill Output Theme Selector */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/10 self-start sm:self-auto">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 px-2">Theme</span>
+            <div
+              role="group"
+              aria-label="Output theme selector"
+              className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/10 overflow-x-auto flex-nowrap sm:flex-wrap max-w-full self-start md:self-auto"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 px-2 shrink-0">Theme</span>
               {themeOptions.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
+                  aria-label={`Select ${opt.label} theme`}
+                  aria-pressed={selectedTheme === opt.id}
                   onClick={() => setSelectedTheme(opt.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                     selectedTheme === opt.id
                       ? "bg-white/10 text-white border border-white/15 shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${opt.dotClass}`} />
+                  <span className={`w-2 h-2 rounded-full ${opt.dotClass}`} aria-hidden="true" />
                   <span>{opt.label}</span>
                 </button>
               ))}
@@ -579,19 +655,19 @@ export default function StudioWorkspace({
             onDragLeave={handleDrag}
             onDragOver={handleDrag}
             onDrop={handleDrop}
-            className={`relative rounded-3xl border-2 border-dashed transition-all duration-300 p-12 flex flex-col items-center justify-center min-h-[380px] bg-white/[0.01] ${
+            className={`relative rounded-3xl border-2 border-dashed transition-all duration-300 p-6 sm:p-10 lg:p-12 flex flex-col items-center justify-center min-h-[300px] sm:min-h-[380px] bg-white/[0.01] ${
               dragActive
                 ? "border-cyan-400 bg-cyan-500/[0.04] shadow-[0_0_40px_rgba(34,211,238,0.15)]"
                 : "border-white/10 hover:border-white/20"
             }`}
           >
-            <div className="relative z-10 flex flex-col items-center text-center space-y-5">
-              <div className="w-20 h-20 rounded-full bg-blue-500/10 border border-blue-500/20 flex items-center justify-center shadow-[0_0_30px_rgba(59,130,246,0.25)]">
-                <CloudUpload className="w-10 h-10 text-blue-400" />
+            <div className="relative z-10 flex flex-col items-center text-center space-y-5 w-full">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-blue-500/10 border border-blue-500/20 flex items-center justify-center shadow-[0_0_30px_rgba(59,130,246,0.25)]">
+                <CloudUpload className="w-8 h-8 sm:w-10 sm:h-10 text-blue-400" aria-hidden="true" />
               </div>
 
               <div className="space-y-1.5">
-                <h3 className="text-xl font-semibold tracking-tight text-white">
+                <h3 className="text-lg sm:text-xl font-semibold tracking-tight text-white">
                   Drag & Drop your sketch here
                 </h3>
                 <p className="text-xs text-zinc-400 font-mono">
@@ -599,10 +675,11 @@ export default function StudioWorkspace({
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 w-full sm:w-auto max-w-xs sm:max-w-none">
                 <input
                   ref={fileInputRef}
                   type="file"
+                  aria-label="Upload sketch image"
                   accept="image/png,image/jpeg,image/jpg,image/webp"
                   className="hidden"
                   onChange={(event) => {
@@ -617,35 +694,37 @@ export default function StudioWorkspace({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 text-xs font-semibold text-white shadow-[0_0_20px_rgba(37,99,235,0.4)] transition-all cursor-pointer"
+                  className="min-h-[42px] w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 text-xs font-semibold text-white shadow-[0_0_20px_rgba(37,99,235,0.4)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >
-                  <FolderOpen className="w-4 h-4" />
+                  <FolderOpen className="w-4 h-4" aria-hidden="true" />
                   <span>Browse Files</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsCameraModalOpen(true)}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium text-zinc-300 transition-all cursor-pointer"
+                  className="min-h-[42px] w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium text-zinc-300 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >
-                  <Camera className="w-4 h-4 text-zinc-400" />
+                  <Camera className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <span>Use Camera</span>
                 </button>
               </div>
 
-              <div className="flex items-center justify-center gap-1.5 flex-wrap pt-1">
+              <div role="group" aria-label="Quick output theme selector" className="flex items-center justify-center gap-1.5 flex-wrap pt-1 max-w-full">
                 {themeOptions.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
+                    aria-label={`Select ${opt.label} theme`}
+                    aria-pressed={selectedTheme === opt.id}
                     onClick={() => setSelectedTheme(opt.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                    className={`min-h-[38px] shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       selectedTheme === opt.id
                         ? "bg-cyan-500/15 border-cyan-400/50 text-cyan-200"
                         : "bg-white/[0.02] border-white/10 text-zinc-400 hover:text-zinc-200"
                     }`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full ${opt.dotClass}`} aria-hidden="true" />
                     <span>{opt.label}</span>
                   </button>
                 ))}
@@ -656,18 +735,18 @@ export default function StudioWorkspace({
           {/* Tips Section */}
           <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-zinc-300 font-medium text-xs">
-              <Lightbulb className="w-4 h-4 text-amber-400" />
+              <Lightbulb className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
               <span>Tips for better detection</span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-5 text-[11px]">
               <span className="flex items-center gap-1.5 text-emerald-400/90">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                 <span>Use clear dark lines</span>
               </span>
 
               <span className="flex items-center gap-1.5 text-zinc-400">
-                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                 <span>Keep components separated</span>
               </span>
             </div>

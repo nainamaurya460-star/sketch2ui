@@ -17,24 +17,26 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
     <header className="fixed top-0 left-0 right-0 z-40 border-b border-white/10 bg-[#070709]/80 backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
         {/* Brand Logo */}
-        <div 
+        <button
+          type="button"
           onClick={onLogoClick}
-          className="flex items-center gap-2.5 cursor-pointer group"
+          aria-label="Sketch2UI Home"
+          className="flex items-center gap-2.5 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-400 to-pink-500 flex items-center justify-center shadow-[0_0_15px_#22d3ee] group-hover:scale-105 transition-transform">
-            <Sparkles className="w-4 h-4 text-black font-bold" />
+            <Sparkles className="w-4 h-4 text-black font-bold" aria-hidden="true" />
           </div>
           <span className="font-semibold tracking-wider text-base text-white group-hover:text-cyan-300 transition-colors">
             Sketch2UI
           </span>
-        </div>
+        </button>
 
         {/* Navigation Links */}
-        <nav className="hidden md:flex items-center gap-8 text-xs font-medium text-zinc-400">
+        <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-8 text-xs font-medium text-zinc-400">
           <button 
             type="button"
             onClick={() => scrollToSection('how-it-works')} 
-            className="hover:text-white transition-colors cursor-pointer"
+            className="hover:text-white transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             HOW IT WORKS
           </button>
@@ -42,7 +44,7 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
           <button 
             type="button"
             onClick={() => scrollToSection('examples')} 
-            className="hover:text-white transition-colors cursor-pointer"
+            className="hover:text-white transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             EXAMPLES
           </button>
@@ -50,7 +52,7 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
           <button 
             type="button"
             onClick={() => onNavigate && onNavigate('projects')} 
-            className="hover:text-white transition-colors cursor-pointer"
+            className="hover:text-white transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             PROJECTS
           </button>
@@ -58,7 +60,7 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
           <button 
             type="button"
             onClick={() => onNavigate && onNavigate('docs')} 
-            className="hover:text-white transition-colors cursor-pointer"
+            className="hover:text-white transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             DOCS
           </button>
@@ -67,7 +69,7 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
             href="https://github.com/nainamaurya460-star/sketch2ui" 
             target="_blank" 
             rel="noreferrer" 
-            className="hover:text-white transition-colors"
+            className="hover:text-white transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             GITHUB ↗
           </a>
@@ -92,18 +94,19 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
                 type="button"
                 onClick={logout}
                 title="Sign Out"
-                className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-white/10 transition-colors cursor-pointer"
+                aria-label="Sign out"
+                className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 border border-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={() => openAuthModal('login')}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <User className="w-3.5 h-3.5 text-cyan-400" />
+              <User className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
               <span>SIGN IN</span>
             </button>
           )}
@@ -111,10 +114,10 @@ export default function Navbar({ onLaunchStudio, onStartClick, onLogoClick, onNa
           <button
             type="button"
             onClick={handleLaunch}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 text-xs font-semibold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             <span>TRY SKETCH2UI</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

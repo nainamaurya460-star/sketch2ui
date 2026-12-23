@@ -20,7 +20,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 3. Subtle Film Grain Noise Texture */
+/* 3. Accessible keyboard focus indicator fallback */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+/* 4. Subtle Film Grain Noise Texture */
 body::before {
   content: "";
   position: fixed;

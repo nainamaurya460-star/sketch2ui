@@ -171,11 +171,13 @@ export default function ProjectDetailsView({
               <span className="font-semibold tracking-wider text-base text-white">Sketch2UI</span>
             </div>
             <button 
+              type="button"
               onClick={() => onNavigate('projects')} 
               title="Back to Projects"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Back to projects"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -265,6 +267,8 @@ export default function ProjectDetailsView({
             {isEditingName ? (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-cyan-500 bg-white/[0.04]">
                 <input
+                  id="project-details-name-input"
+                  aria-label="Project name"
                   type="text"
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
@@ -274,21 +278,25 @@ export default function ProjectDetailsView({
                   }}
                   onBlur={handleSaveRename}
                   autoFocus
-                  className="bg-transparent text-sm font-semibold text-white outline-none w-48 sm:w-64"
+                  className="bg-transparent text-sm font-semibold text-white outline-none w-48 sm:w-64 rounded focus-visible:ring-2 focus-visible:ring-cyan-400"
                 />
                 <button
+                  type="button"
                   onClick={handleSaveRename}
-                  className="p-1 text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                  aria-label="Save project name"
+                  className="p-1 rounded text-cyan-400 hover:text-cyan-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   title="Save name"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setIsEditingName(false)}
-                  className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                  aria-label="Cancel rename"
+                  className="p-1 rounded text-zinc-400 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   title="Cancel"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             ) : (
@@ -575,8 +583,8 @@ export default function ProjectDetailsView({
 
       {/* Floating Rename Toast Notification */}
       {showToast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#090b10]/95 border border-emerald-500/40 text-emerald-300 text-xs font-mono shadow-[0_0_25px_rgba(16,185,129,0.2)] backdrop-blur-xl">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div role="status" aria-live="polite" className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#090b10]/95 border border-emerald-500/40 text-emerald-300 text-xs font-mono shadow-[0_0_25px_rgba(16,185,129,0.2)] backdrop-blur-xl">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
           <span>{toastMessage}</span>
         </div>
       )}

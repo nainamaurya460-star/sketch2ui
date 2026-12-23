@@ -91,11 +91,13 @@ export default function SettingsView({ onNavigate, onStorageCleared }) {
               <span className="font-semibold tracking-wider text-base text-white">Sketch2UI</span>
             </div>
             <button 
+              type="button"
               onClick={() => onNavigate('landing')} 
               title="Back to Landing"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              aria-label="Back to landing page"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -237,8 +239,10 @@ export default function SettingsView({ onNavigate, onStorageCleared }) {
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleToggleMockHooks}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  aria-label="Toggle mock React state hooks"
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                     settings.includeMockStateHooks ? 'bg-cyan-500' : 'bg-zinc-800'
                   }`}
                   role="switch"
@@ -341,18 +345,25 @@ export default function SettingsView({ onNavigate, onStorageCleared }) {
 
       {/* Confirmation Modal for Clearing All Storage */}
       {isConfirmModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-storage-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        >
           <div className="w-full max-w-md p-6 rounded-3xl border border-rose-500/30 bg-[#090b10] shadow-2xl space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-rose-400">
-                <AlertTriangle className="w-5 h-5" />
-                <h3 className="text-sm font-bold text-white">Clear All Projects?</h3>
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+                <h3 id="clear-storage-title" className="text-sm font-bold text-white">Clear All Projects?</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsConfirmModalOpen(false)}
-                className="p-1 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
+                aria-label="Close confirmation modal"
+                className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -380,8 +391,8 @@ export default function SettingsView({ onNavigate, onStorageCleared }) {
 
       {/* Floating Settings Toast Notification */}
       {showToast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#090b10]/95 border border-cyan-500/40 text-cyan-300 text-xs font-mono shadow-[0_0_25px_rgba(6,182,212,0.2)] backdrop-blur-xl">
-          <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div role="status" aria-live="polite" className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#090b10]/95 border border-cyan-500/40 text-cyan-300 text-xs font-mono shadow-[0_0_25px_rgba(6,182,212,0.2)] backdrop-blur-xl">
+          <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
           <span>{toastMessage}</span>
         </div>
       )}

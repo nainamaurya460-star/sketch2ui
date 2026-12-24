@@ -418,10 +418,10 @@ def test_themes_zero_placeholders_and_refine_endpoint():
     # Verify VLM prompts do not leak light-mode bg-white into modern_dark
     svc = get_multimodal_service()
     dark_prompt = svc._build_json_prompt("modern_dark")
-    assert "bg-[#111827]/90" in dark_prompt
+    assert "bg-[#111827]/95" in dark_prompt
     assert "NEVER bg-white" in dark_prompt
     vibrant_prompt = svc._build_json_prompt("vibrant_brand")
-    assert "from-violet-600 via-fuchsia-500 to-orange-400" in vibrant_prompt
+    assert "from-violet-900 via-fuchsia-800 to-rose-700" in vibrant_prompt
 
     refined_sample = (
         'import React, { useState } from "react";\n'

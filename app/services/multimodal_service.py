@@ -10,9 +10,15 @@ from typing import List, Dict, Any, Optional, Tuple
 import cv2
 import numpy as np
 import httpx
-from app.core.config import get_gemini_api_key, GEMINI_MODEL
+from app.core.config import get_gemini_api_key, GEMINI_MODEL, is_local_cv_enabled
 
 logger = logging.getLogger(__name__)
+
+GEMINI_CONFIG_ERROR_MSG = "GEMINI_API_KEY is missing or invalid. Please configure your .env file."
+
+
+class GeminiConfigurationError(RuntimeError):
+    """Raised when GEMINI_API_KEY is missing, empty, or rejected by the Gemini API."""
 
 COLOR_MAP = {
     "button": "bg-rose-500",
@@ -270,7 +276,10 @@ class MultimodalVisionService:
         if key and str(key).strip():
             logger.info(f"[INFO] Multimodal Vision Engine Active ({self.model})")
             return True
-        logger.warning("[WARNING] No Gemini API Key found. Falling back to local YOLO+OCR")
+        if is_local_cv_enabled():
+            logger.warning("[WARNING] No Gemini API Key found. Falling back to demo_fallback (local YOLO+OCR).")
+        else:
+            logger.warning("[WARNING] GEMINI_API_KEY is missing and ENABLE_LOCAL_CV=false.")
         return False
 
     def _detect_mime_type(self, image_bytes: bytes) -> str:
@@ -352,7 +361,7 @@ class MultimodalVisionService:
             or os.getenv("MULTIMODAL_API_KEY")
         )
         if not current_key or not str(current_key).strip():
-            raise ValueError("No Gemini / Multimodal Vision API key configured in environment.")
+            raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
 
         if self._client is None:
             self.api_key = current_key
@@ -464,6 +473,11 @@ class MultimodalVisionService:
                     f"[VLM REST Error] model={self.model} status={resp.status_code} "
                     f"latency_ms={latency_ms} body={resp.text[:500]}"
                 )
+                body_lower = resp.text.lower()
+                if resp.status_code in (401, 403) or (
+                    resp.status_code == 400 and ("api key" in body_lower or "api_key" in body_lower)
+                ):
+                    raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
                 raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
             data = resp.json()
             usage = data.get("usageMetadata", {})
@@ -513,7 +527,7 @@ class MultimodalVisionService:
             or os.getenv("MULTIMODAL_API_KEY")
         )
         if not current_key or not str(current_key).strip():
-            raise ValueError("No Gemini / Multimodal Vision API key configured in environment.")
+            raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
 
         if self._client is None:
             self.api_key = current_key
@@ -600,6 +614,11 @@ class MultimodalVisionService:
                     f"[VLM Refine REST Error] model={self.model} status={resp.status_code} "
                     f"latency_ms={latency_ms} body={resp.text[:500]}"
                 )
+                body_lower = resp.text.lower()
+                if resp.status_code in (401, 403) or (
+                    resp.status_code == 400 and ("api key" in body_lower or "api_key" in body_lower)
+                ):
+                    raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
                 raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
             data = resp.json()
             logger.info(f"[VLM Refine] model={self.model} path=rest theme={theme} latency_ms={latency_ms}")

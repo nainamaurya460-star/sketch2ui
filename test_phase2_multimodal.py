@@ -249,13 +249,15 @@ def test_endpoint_with_vlm_enabled():
 
 
 def test_endpoint_graceful_fallback_when_api_key_missing():
-    print("\n--- Test 5: Graceful Fallback to Local YOLO/OCR Engine when API Key Absent ---")
+    print("\n--- Test 5: Explicit Demo Fallback (ENABLE_LOCAL_CV=true) when API Key Absent ---")
     img_bytes = _create_synthetic_image_bytes()
 
-    # Clear all potential multimodal API keys
+    # Clear all potential multimodal API keys and explicitly enable demo fallback
     saved_keys = {}
     for k in ["GEMINI_API_KEY", "VISION_LLM_API_KEY", "MULTIMODAL_API_KEY"]:
         saved_keys[k] = os.environ.pop(k, None)
+    saved_cv = os.environ.get("ENABLE_LOCAL_CV")
+    os.environ["ENABLE_LOCAL_CV"] = "true"
 
     svc = get_multimodal_service()
     svc.api_key = None
@@ -265,28 +267,34 @@ def test_endpoint_graceful_fallback_when_api_key_missing():
         files={"file": ("sketch.png", img_bytes, "image/png")}
     )
 
-    # Restore keys
+    # Restore env
     for k, v in saved_keys.items():
         if v is not None:
             os.environ[k] = v
+    if saved_cv is not None:
+        os.environ["ENABLE_LOCAL_CV"] = saved_cv
+    else:
+        os.environ.pop("ENABLE_LOCAL_CV", None)
     svc.api_key = saved_keys.get("GEMINI_API_KEY")
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
     data = response.json()
 
     assert data["status"] == "success"
-    assert data["engine_used"] == "local_cv_fallback"
+    assert data["engine_used"] == "demo_fallback"
     assert "generated_code" in data
     assert "jsx" in data["generated_code"]
-    print(f"  [OK] Local CV engine gracefully ran with engine_used='{data['engine_used']}'.")
+    print(f"  [OK] Demo fallback engine ran cleanly with engine_used='{data['engine_used']}'.")
 
 
 def test_endpoint_graceful_fallback_on_network_or_api_exception():
-    print("\n--- Test 6: Graceful Fallback on VLM Network/API Exception ---")
+    print("\n--- Test 6: Explicit Demo Fallback (ENABLE_LOCAL_CV=true) on VLM Exception ---")
     img_bytes = _create_synthetic_image_bytes()
 
     original_key = os.environ.get("GEMINI_API_KEY")
+    saved_cv = os.environ.get("ENABLE_LOCAL_CV")
     os.environ["GEMINI_API_KEY"] = "mock_test_key_failing"
+    os.environ["ENABLE_LOCAL_CV"] = "true"
 
     svc = get_multimodal_service()
     svc.api_key = "mock_test_key_failing"
@@ -297,20 +305,24 @@ def test_endpoint_graceful_fallback_on_network_or_api_exception():
             files={"file": ("sketch.png", img_bytes, "image/png")}
         )
 
-    # Restore key
+    # Restore env
     if original_key is not None:
         os.environ["GEMINI_API_KEY"] = original_key
     else:
         os.environ.pop("GEMINI_API_KEY", None)
+    if saved_cv is not None:
+        os.environ["ENABLE_LOCAL_CV"] = saved_cv
+    else:
+        os.environ.pop("ENABLE_LOCAL_CV", None)
     svc.api_key = original_key
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
     data = response.json()
 
     assert data["status"] == "success"
-    assert data["engine_used"] == "local_cv_fallback"
+    assert data["engine_used"] == "demo_fallback"
     assert "generated_code" in data
-    print("  [OK] Network/API exception caught and seamlessly fallen back to local YOLO + OCR pipeline.")
+    print("  [OK] Network/API exception caught and fell back to demo_fallback when ENABLE_LOCAL_CV=true.")
 
 
 def test_pre_vlm_image_enhancement():
@@ -468,6 +480,51 @@ def test_themes_zero_placeholders_and_refine_endpoint():
     print("  [OK] Multi-theme synthesis, zero-placeholder guards, /refine endpoint, and preamble stripping verified.")
 
 
+def test_missing_api_key_returns_503_when_local_cv_disabled():
+    print("\n--- Test 10: HTTP 503 when GEMINI_API_KEY Missing & ENABLE_LOCAL_CV=false (Default) ---")
+    from app.core.limiter import limiter
+    from app.services.multimodal_service import GEMINI_CONFIG_ERROR_MSG
+
+    limiter.reset()
+    img_bytes = _create_synthetic_image_bytes()
+
+    saved_keys = {}
+    for k in ["GEMINI_API_KEY", "VISION_LLM_API_KEY", "MULTIMODAL_API_KEY"]:
+        saved_keys[k] = os.environ.pop(k, None)
+    saved_cv = os.environ.pop("ENABLE_LOCAL_CV", None)
+
+    svc = get_multimodal_service()
+    svc.api_key = None
+
+    try:
+        res_predict = client.post(
+            "/api/v1/sketch/predict",
+            files={"file": ("sketch.png", img_bytes, "image/png")}
+        )
+        assert res_predict.status_code == 503, f"Expected 503 on /predict, got {res_predict.status_code}: {res_predict.text}"
+        assert res_predict.json()["detail"] == GEMINI_CONFIG_ERROR_MSG
+
+        res_refine = client.post(
+            "/api/v1/sketch/refine",
+            json={
+                "current_jsx": "export default function X() { return <div />; }",
+                "instruction": "Make it light mode",
+                "theme": "clean_light",
+            },
+        )
+        assert res_refine.status_code == 503, f"Expected 503 on /refine, got {res_refine.status_code}: {res_refine.text}"
+        assert res_refine.json()["detail"] == GEMINI_CONFIG_ERROR_MSG
+    finally:
+        for k, v in saved_keys.items():
+            if v is not None:
+                os.environ[k] = v
+        if saved_cv is not None:
+            os.environ["ENABLE_LOCAL_CV"] = saved_cv
+        svc.api_key = saved_keys.get("GEMINI_API_KEY")
+
+    print("  [OK] Missing GEMINI_API_KEY with default ENABLE_LOCAL_CV=false returns clear HTTP 503.")
+
+
 if __name__ == "__main__":
     test_vlm_ast_to_jsx_synthesis()
     test_ast_to_detected_elements_conversion()
@@ -478,6 +535,7 @@ if __name__ == "__main__":
     test_pre_vlm_image_enhancement()
     test_direct_production_jsx_and_hierarchical_grid()
     test_themes_zero_placeholders_and_refine_endpoint()
+    test_missing_api_key_returns_503_when_local_cv_disabled()
     print("\n=======================================================")
-    print("  ALL 9 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!   ")
+    print("  ALL 10 MULTIMODAL VISION TESTS PASSED SUCCESSFULLY!  ")
     print("=======================================================")

@@ -6,6 +6,7 @@ import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request, Query, status
 from fastapi.responses import StreamingResponse
 
+from app.core.config import is_local_cv_enabled
 from app.core.limiter import limiter
 from app.core.security_validation import validate_uploaded_sketch, MAX_FILE_SIZE_BYTES
 from app.services.file_service import (
@@ -16,7 +17,12 @@ from app.services.file_service import (
 from app.services.cv_engine import preprocess_sketch
 from app.services.export_service import generate_project_zip, sanitize_project_name
 from app.services.job_service import get_job_queue, run_vision_pipeline
-from app.services.multimodal_service import get_multimodal_service, normalize_theme
+from app.services.multimodal_service import (
+    get_multimodal_service,
+    normalize_theme,
+    GeminiConfigurationError,
+    GEMINI_CONFIG_ERROR_MSG,
+)
 from app.schemas.sketch import (
     SketchPredictResponse,
     ExportZipRequest,
@@ -74,6 +80,11 @@ async def predict_sketch(
 
     # Branch 1: Asynchronous Job Enqueue
     if is_async:
+        if not get_multimodal_service().is_available() and not is_local_cv_enabled():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=GEMINI_CONFIG_ERROR_MSG,
+            )
         job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
         return JobCreateResponse(
             job_id=job["job_id"],
@@ -85,6 +96,11 @@ async def predict_sketch(
     try:
         result = run_vision_pipeline(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
         return result
+    except GeminiConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
     except Exception as exc:
         raise clean_error_response(exc, context="Sketch vision pipeline")
 
@@ -114,6 +130,11 @@ async def predict_sketch_async(
 
     validate_uploaded_sketch(contents, file.content_type or "")
     safe_bytes, safe_filename, _ = validate_and_sanitize_upload(contents, file.filename)
+    if not get_multimodal_service().is_available() and not is_local_cv_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=GEMINI_CONFIG_ERROR_MSG,
+        )
     job = get_job_queue().create_job(file_bytes=safe_bytes, filename=safe_filename, theme=active_theme)
 
     return JobCreateResponse(
@@ -245,6 +266,8 @@ async def refine_sketch_ui(request: Request, payload: RefineUiRequest):
             theme=active_theme,
         )
         return RefineUiResponse(jsx_code=refined_jsx)
+    except GeminiConfigurationError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except Exception as exc:

@@ -59,7 +59,7 @@ class SketchPredictResponse(BaseModel):
     elements_count: int
     detected_elements: List[DetectedElement]
     generated_code: GeneratedCode
-    engine_used: Optional[str] = "local_cv_fallback"
+    engine_used: Optional[str] = "demo_fallback"
     fallback_reason: Optional[str] = None
 
     model_config = {

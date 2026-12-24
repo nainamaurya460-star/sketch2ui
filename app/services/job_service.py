@@ -19,7 +19,11 @@ from app.services.heuristic_service import (
     apply_semantic_reclassification,
     synthesize_vlm_ast
 )
-from app.services.multimodal_service import get_multimodal_service
+from app.services.multimodal_service import (
+    get_multimodal_service,
+    GeminiConfigurationError,
+    GEMINI_CONFIG_ERROR_MSG,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,23 +84,34 @@ def run_vision_pipeline(
                 "engine_used": "multimodal_vision",
                 "fallback_reason": None
             }
-        except Exception as e:
-            fallback_reason = f"Multimodal vision inference failed ({type(e).__name__}): {str(e)}"
+        except GeminiConfigurationError:
+            if not is_local_cv_enabled():
+                raise
+            fallback_reason = GEMINI_CONFIG_ERROR_MSG
             logger.error(
-                f"[Local CV Fallback] {fallback_reason}. Falling back to local YOLO + OCR pipeline.",
+                f"[Demo Fallback] {fallback_reason} Running explicitly enabled local CV demo_fallback.",
                 exc_info=True
             )
-            print(f"[Local CV Fallback ERROR] {fallback_reason}", flush=True)
+        except Exception as e:
+            fallback_reason = f"Multimodal vision inference failed ({type(e).__name__}): {str(e)}"
+            if not is_local_cv_enabled():
+                logger.error(f"[VLM Error] {fallback_reason} (ENABLE_LOCAL_CV=false)", exc_info=True)
+                raise RuntimeError(f"Multimodal vision inference failed: {str(e)}") from e
+            logger.error(
+                f"[Demo Fallback] {fallback_reason}. Running explicitly enabled local CV demo_fallback.",
+                exc_info=True
+            )
+            print(f"[Demo Fallback ERROR] {fallback_reason}", flush=True)
     else:
-        fallback_reason = "No Gemini API Key found in environment. Falling back to local YOLO+OCR."
-        logger.warning(f"[Local CV Fallback] {fallback_reason}")
-        print(f"[Local CV Fallback] {fallback_reason}", flush=True)
+        if not is_local_cv_enabled():
+            logger.warning(f"[VLM Unavailable] {GEMINI_CONFIG_ERROR_MSG} (ENABLE_LOCAL_CV=false)")
+            raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
+        fallback_reason = "No Gemini API Key found in environment. Using explicitly enabled demo_fallback (local YOLO+OCR)."
+        logger.warning(f"[Demo Fallback] {fallback_reason}")
+        print(f"[Demo Fallback] {fallback_reason}", flush=True)
 
     if not is_local_cv_enabled():
-        raise RuntimeError(
-            f"Local CV fallback is disabled (ENABLE_LOCAL_CV=false) and multimodal vision could not complete. "
-            f"Details: {fallback_reason}"
-        )
+        raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
 
     # Step A (Perspective Warp)
     if progress_callback:
@@ -192,7 +207,7 @@ def run_vision_pipeline(
         "elements_count": len(response_elements),
         "detected_elements": response_elements,
         "generated_code": generated_code,
-        "engine_used": "local_cv_fallback",
+        "engine_used": "demo_fallback",
         "fallback_reason": fallback_reason
     }
 
@@ -294,6 +309,20 @@ class JobQueueService:
                     self._jobs[job_id]["step"] = "Processing completed successfully"
                     self._jobs[job_id]["estimated_remaining_seconds"] = 0.0
                     self._jobs[job_id]["result"] = result
+                    self._jobs[job_id]["updated_at"] = datetime.utcnow().isoformat()
+                    self._jobs[job_id]["_finished_ts"] = time.time()
+
+        except GeminiConfigurationError as exc:
+            error_id = str(uuid.uuid4())
+            logger.error(f"[Job {job_id} Error {error_id}] Gemini config error: {exc}")
+            with self._lock:
+                if job_id in self._jobs:
+                    self._jobs[job_id]["status"] = "failed"
+                    self._jobs[job_id]["progress"] = 0
+                    self._jobs[job_id]["step"] = "Configuration error"
+                    self._jobs[job_id]["estimated_remaining_seconds"] = 0.0
+                    self._jobs[job_id]["error"] = str(exc)
+                    self._jobs[job_id]["error_id"] = error_id
                     self._jobs[job_id]["updated_at"] = datetime.utcnow().isoformat()
                     self._jobs[job_id]["_finished_ts"] = time.time()
 

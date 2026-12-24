@@ -23,7 +23,7 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.projects import router as projects_router
 
 app = FastAPI(
-    title="ASketch2UI API",
+    title="Sketch2UI API",
     description="Backend API engine for sketch processing, YOLOv8 vision pipeline, and React UI synthesis",
     version="1.0.0"
 )
@@ -126,7 +126,7 @@ class BoundingBoxRequest(BaseModel):
 
 @app.get("/", tags=["Health"])
 def read_root():
-    return {"message": "Welcome to ASketch2UI Backend Engine!"}
+    return {"message": "Welcome to Sketch2UI Backend Engine!"}
 
 @app.post("/api/detect-contours", tags=["Sketch Engine"])
 async def detect_contours(file: UploadFile = File(...)):

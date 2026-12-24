@@ -35,7 +35,7 @@ The backend is packaged with a multi-stage Dockerfile and a `Procfile` / `render
    |---|---|---|
    | `PORT` | `8000` (auto-assigned by Render) | Listening port for Uvicorn |
    | `ALLOWED_ORIGINS` | `https://your-frontend.vercel.app,http://localhost:5173` | Comma-delimited list of allowed CORS origins |
-4. **Health Check Path**: `/` (returns HTTP 200 `{"message": "Welcome to ASketch2UI Backend Engine!"}`)
+4. **Health Check Path**: `/` (returns HTTP 200 `{"message": "Welcome to Sketch2UI Backend Engine!"}`)
 
 ### Option B: Railway
 
@@ -91,7 +91,7 @@ curl -s https://sketch2ui-backend.onrender.com/
 ```
 Expected response:
 ```json
-{"message":"Welcome to ASketch2UI Backend Engine!"}
+{"message":"Welcome to Sketch2UI Backend Engine!"}
 ```
 
 ### 2. CORS Verification

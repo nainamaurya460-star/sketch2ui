@@ -1,4 +1,4 @@
-# backend/app/services/yolo_service.py
+# app/services/yolo_service.py
 import os
 import logging
 from pathlib import Path

@@ -102,17 +102,24 @@ function extractJsxReturnBody(jsxCode) {
       body = body.replace(/\s*;?\s*\}(?:\s*;?\s*export\s+default\s+\w+\s*;?)?\s*$/, '');
     }
   } else {
-    // Fallback: strip any leading import/export/hook preamble before the first JSX tag
+    // Only strip leading preamble if an explicit return statement exists; never leak raw JS/imports
+    if (!/\breturn\s*\(?/.test(cleaned)) {
+      return '';
+    }
     body = cleaned.replace(/^[\s\S]*?\breturn\s*\(?\s*/m, '');
   }
 
   // Strictly start at the first root tag and end at the last closing tag
   const firstTag = body.indexOf('<');
   const lastTag = body.lastIndexOf('>');
-  if (firstTag !== -1 && lastTag !== -1 && lastTag >= firstTag) {
-    body = body.slice(firstTag, lastTag + 1);
+  if (firstTag === -1 || lastTag === -1 || lastTag < firstTag) {
+    return '';
   }
-  return body.trim();
+  body = body.slice(firstTag, lastTag + 1).trim();
+  if (/(?:^|\n)\s*(?:import\s+React\b|export\s+default\b|const\s+\[)/.test(body)) {
+    return '';
+  }
+  return body;
 }
 
 function extractRenderableHtmlFromJsx(jsxCode, tailwindHtml) {
@@ -168,6 +175,8 @@ function buildSandboxedPreviewDoc(jsxCode, tailwindHtml, theme = 'modern_dark') 
     ? 'margin: 0; padding: 0; min-height: 100vh;'
     : 'margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;';
   const wrapperClass = hasFullScreenWrapper ? 'w-full' : 'w-full flex justify-center';
+  const fallbackPalette = THEME_PALETTES[activeTheme] || THEME_PALETTES.modern_dark;
+  const renderedContent = safeHtml || `<div class="max-w-sm w-full p-6 text-center text-sm ${fallbackPalette.fallbackBox} rounded-2xl">No previewable UI markup available.</div>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -184,7 +193,7 @@ function buildSandboxedPreviewDoc(jsxCode, tailwindHtml, theme = 'modern_dark') 
     </style>
   </head>
   <body>
-    <div class="${wrapperClass}">${safeHtml}</div>
+    <div class="${wrapperClass}">${renderedContent}</div>
     <script>
       document.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-toggle-password]');
@@ -848,7 +857,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
             {data?.engine_used === 'multimodal_vision' ? (
               <span 
                 className="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-mono shadow-[0_0_10px_rgba(16,185,129,0.15)]"
-                title="Multimodal Vision Engine Active (Gemini 2.5 Flash)"
+                title="Multimodal Vision Engine Active (Gemini 3.5 Flash-Lite)"
               >
                 <Sparkles className="w-3 h-3 text-emerald-400 animate-pulse shrink-0" aria-hidden="true" />
                 <span>Gemini Vision Active</span>
@@ -856,10 +865,10 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
             ) : (
               <span 
                 className="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-mono"
-                title={data?.fallback_reason ? `Fallback Reason: ${data.fallback_reason}` : "Running local YOLOv8 + EasyOCR pipeline"}
+                title={data?.fallback_reason ? `Fallback Reason: ${data.fallback_reason}` : "Demo fallback mode (local CV)"}
               >
                 <Cpu className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
-                <span>Local CV Fallback</span>
+                <span>Demo Fallback</span>
               </span>
             )}
           </div>
@@ -1183,7 +1192,13 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                             {/* Rendered Element */}
                             <div aria-hidden="true" className="pointer-events-none">
                             {(() => {
-                              const rawNoise = new Set(['image', 'img', 'image asset', 'image placeholder', 'logo', 'photo', 'textbox', 'input', 'action button']);
+                              const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.modern_dark;
+                              const rawNoise = new Set([
+                                'image', 'img', 'image asset', 'image placeholder', 'logo', 'photo',
+                                'textbox', 'input', 'input_field', 'text_box', 'textfield',
+                                'action button', 'button', 'button 1', 'button 2', 'container', 'card',
+                                'lorem ipsum', 'user@example.com', 'you@example.com'
+                              ]);
                               const cleanText = customText && !rawNoise.has(customText.toLowerCase()) ? customText : '';
 
                               // 0. FooterLink
@@ -1197,8 +1212,8 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                 const prefix = rawFooter.includes('?') ? `${parts[0].trim()}?` : parts[0];
                                 const hi = el.highlight_text || (rawFooter.includes('?') ? parts.slice(1).join('?').trim() : 'Sign Up') || 'Sign Up';
                                 return (
-                                  <p className="text-xs text-slate-400 mt-4 text-center">
-                                    {prefix} <span className="text-cyan-400 font-medium hover:underline">{hi}</span>
+                                  <p className={pal.footerText}>
+                                    {prefix} <span className={pal.footerLink}>{hi}</span>
                                   </p>
                                 );
                               }
@@ -1216,10 +1231,10 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                 );
                                 return (
                                   <div className="w-full py-1 space-y-1">
-                                    <h2 className="text-2xl font-bold tracking-tight text-white leading-snug">
+                                    <h2 className={`${pal.heading} leading-snug`}>
                                       {headingText}
                                     </h2>
-                                    {sub && <p className="text-sm text-slate-400 mt-1">{sub}</p>}
+                                    {sub && <p className={pal.subtitle}>{sub}</p>}
                                   </div>
                                 );
                               }
@@ -1228,10 +1243,8 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                               if (type === "button" || type.includes("button") || type.includes("btn") || type.includes("submit")) {
                                 const isSec = el.variant === 'secondary';
                                 return (
-                                  <button className={`w-full py-2.5 px-4 rounded-xl font-semibold text-xs tracking-wide shadow-lg transition-all pointer-events-none flex items-center justify-center gap-2 ${
-                                    isSec
-                                      ? 'border border-white/10 bg-white/5 text-zinc-300'
-                                      : 'bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 shadow-cyan-500/20'
+                                  <button className={`w-full py-2.5 px-4 rounded-xl tracking-wide pointer-events-none flex items-center justify-center gap-2 ${
+                                    isSec ? pal.secondaryBtn : pal.primaryBtn
                                   }`}>
                                     <span>{cleanText || (isSec ? "Cancel" : "Continue")}</span>
                                   </button>
@@ -1246,7 +1259,6 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                 const isEmail = el.type === 'email' || ph.toLowerCase().includes('email') || ph.includes('@') || (rawLbl && rawLbl.toLowerCase().includes('email'));
                                 const labelText = rawLbl || (isEmail ? 'Email Address' : isPwd ? 'Password' : 'Full Name');
                                 const placeholder = ph || (isEmail ? 'alex@company.com' : isPwd ? '••••••••' : `Enter ${labelText.toLowerCase()}...`);
-                                const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.modern_dark;
                                 return (
                                   <div className="w-full space-y-1.5">
                                     <label className={pal.label}>{labelText}</label>
@@ -1270,11 +1282,11 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                 if (isLogo && !isGrid) {
                                   return (
                                     <div className="flex flex-col items-center text-center space-y-2 py-1">
-                                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">
-                                        <Layers className="w-6 h-6 text-slate-950" />
+                                      <div className={`w-12 h-12 rounded-2xl ${pal.brandBg} flex items-center justify-center`}>
+                                        <Layers className={`w-6 h-6 ${pal.brandIcon}`} />
                                       </div>
                                       {brandCaption && (
-                                        <span className="text-xs font-semibold tracking-wide text-slate-300">{brandCaption}</span>
+                                        <span className={pal.brandText}>{brandCaption}</span>
                                       )}
                                     </div>
                                   );
@@ -1285,12 +1297,12 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                       {[1, 2, 3, 4].map((tileIdx) => (
                                         <div
                                           key={tileIdx}
-                                          className="aspect-square rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/40 to-indigo-950/60 border border-white/10 flex flex-col items-center justify-center gap-1.5 p-2 text-center"
+                                          className={`aspect-square rounded-2xl overflow-hidden ${pal.heroBg} flex flex-col items-center justify-center gap-1.5 p-2 text-center`}
                                         >
                                           <div className="w-7 h-7 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center">
-                                            <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                                            <ImageIcon className={`w-3.5 h-3.5 ${pal.heroIcon}`} />
                                           </div>
-                                          <span className="text-[10px] font-medium text-slate-300">
+                                          <span className={`text-[10px] ${pal.heroText}`}>
                                             {cleanText ? `${cleanText} ${tileIdx}` : `Preview ${tileIdx}`}
                                           </span>
                                         </div>
@@ -1299,11 +1311,11 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                                   );
                                 }
                                 return (
-                                  <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 via-cyan-950/50 to-indigo-950/70 border border-white/10 shadow-inner flex flex-col items-center justify-center gap-2 p-4 text-center">
+                                  <div className={`relative w-full aspect-video rounded-2xl overflow-hidden ${pal.heroBg} shadow-inner flex flex-col items-center justify-center gap-2 p-4 text-center`}>
                                     <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 backdrop-blur-md flex items-center justify-center">
-                                      <ImageIcon className="w-5 h-5 text-cyan-400" />
+                                      <ImageIcon className={`w-5 h-5 ${pal.heroIcon}`} />
                                     </div>
-                                    <span className="text-xs font-medium text-slate-300">
+                                    <span className={pal.heroText}>
                                       {brandCaption || "Featured Visual"}
                                     </span>
                                   </div>
@@ -1312,19 +1324,19 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
                               // 5. Paragraph
                               if (type.includes("paragraph") || type.includes("desc")) {
-                                return <p className="text-xs text-slate-400 leading-relaxed">{cleanText || "Turn sketches into production-ready UI components."}</p>;
+                                return <p className={pal.paragraph}>{cleanText || "Turn sketches into production-ready UI components."}</p>;
                               }
 
                               // 6. Label
                               if (type.includes("label")) {
-                                return <label className="block text-xs font-medium text-zinc-300">{cleanText || "Email Address"}</label>;
+                                return <label className={pal.label}>{cleanText || "Email Address"}</label>;
                               }
 
                               // 7. CheckBox
                               if (type.includes("check")) {
                                 return (
-                                  <label className="flex items-center gap-2 text-xs text-zinc-300 pointer-events-none">
-                                    <input type="checkbox" className="w-4 h-4 rounded bg-white/5 border-white/10 accent-cyan-500 text-cyan-500" readOnly />
+                                  <label className={`${pal.checkboxLabel} pointer-events-none`}>
+                                    <input type="checkbox" className={pal.checkbox} readOnly />
                                     <span>{cleanText || "Remember me"}</span>
                                   </label>
                                 );
@@ -1333,8 +1345,8 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                               // 8. RadioButton
                               if (type.includes("radio")) {
                                 return (
-                                  <label className="flex items-center gap-2 text-xs text-zinc-300 pointer-events-none">
-                                    <input type="radio" name={`preview-radio-${el.id || i}`} defaultChecked readOnly className="w-4 h-4 bg-white/5 border-white/10 accent-cyan-500 text-cyan-500" />
+                                  <label className={`${pal.checkboxLabel} pointer-events-none`}>
+                                    <input type="radio" name={`preview-radio-${el.id || i}`} defaultChecked readOnly className={pal.checkbox} />
                                     <span>{cleanText || "Radio Option"}</span>
                                   </label>
                                 );
@@ -1343,7 +1355,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                               // 9. Select / Dropdown
                               if (type.includes("select") || type.includes("dropdown")) {
                                 return (
-                                  <select disabled className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-xs pointer-events-none">
+                                  <select disabled className={`w-full px-3.5 py-2.5 rounded-xl text-xs pointer-events-none ${pal.select}`}>
                                     <option>{cleanText || "Select Option"}</option>
                                   </select>
                                 );
@@ -1351,11 +1363,11 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
                               // 10. Link
                               if (type.includes("link") || type.includes("anchor")) {
-                                return <span className="text-xs text-cyan-400 hover:underline underline-offset-2">{cleanText || "Forgot Password?"}</span>;
+                                return <span className={pal.link}>{cleanText || "Forgot Password?"}</span>;
                               }
 
                               return (
-                                <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-300">
+                                <div className={`p-3 rounded-xl text-xs ${pal.fallbackBox}`}>
                                   {cleanText || el.name || "Component"}
                                 </div>
                               );

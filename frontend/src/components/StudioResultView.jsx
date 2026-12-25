@@ -278,6 +278,17 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
   });
   const cloudIdRef = useRef(cloudId);
   const pendingCloudCreateRef = useRef(null);
+  const isInternalSaveRef = useRef(false);
+  const originalCodeRef = useRef(
+    data?.generated_code
+      ? {
+          jsx: data.generated_code.production_jsx || data.generated_code.jsx || '',
+          tailwind: data.generated_code.tailwind || '',
+          json: data.generated_code.json || JSON.stringify(data.detected_elements || [], null, 2),
+          ...(data.generated_code.production_jsx ? { production_jsx: data.generated_code.production_jsx } : {}),
+        }
+      : null
+  );
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [isExportingZip, setIsExportingZip] = useState(false);
@@ -302,9 +313,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
   // Dynamic Synthesized Code State
   const [codeSnippets, setCodeSnippets] = useState(() => {
-    const preferredJsx = data?.engine_used === 'multimodal_vision'
-      ? (data?.generated_code?.production_jsx || data?.generated_code?.jsx)
-      : data?.generated_code?.jsx;
+    const preferredJsx = data?.generated_code?.jsx || data?.generated_code?.production_jsx;
     if (preferredJsx) {
       return {
         jsx: preferredJsx,
@@ -317,6 +326,16 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
   });
 
   useEffect(() => {
+    const resolvedCloudId = data?.cloudId || (data?.isCloud ? data?.id : null);
+    if (isInternalSaveRef.current) {
+      isInternalSaveRef.current = false;
+      if (resolvedCloudId && resolvedCloudId !== cloudIdRef.current) {
+        setCloudId(resolvedCloudId);
+        cloudIdRef.current = resolvedCloudId;
+      }
+      return;
+    }
+
     if (data?.name || data?.project_name) {
       setProjectName(data.name || data.project_name);
     }
@@ -326,10 +345,9 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     if (data?.id) {
       setIsSaved(true);
     }
-    const resolvedCloudId = data?.cloudId || (data?.isCloud ? data?.id : null);
     setCloudId(resolvedCloudId);
     cloudIdRef.current = resolvedCloudId;
-    const vlmActive = data?.engine_used === 'multimodal_vision' && Boolean(data?.generated_code?.production_jsx || data?.generated_code?.jsx);
+    const vlmActive = data?.engine_used === 'multimodal_vision' && Boolean(data?.generated_code?.jsx || data?.generated_code?.production_jsx);
     setHasRefinedJsx(false);
     setPreviewMode(vlmActive ? 'vlm' : 'inspector');
     if (data?.detected_elements && Array.isArray(data.detected_elements)) {
@@ -340,9 +358,17 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
       setElements(initialized);
       setOriginalElements(JSON.parse(JSON.stringify(data.detected_elements)));
 
-      const preferredJsx = data?.engine_used === 'multimodal_vision'
-        ? (data.generated_code?.production_jsx || data.generated_code?.jsx)
-        : data.generated_code?.jsx;
+      const origJsx = data?.generated_code?.production_jsx || data?.generated_code?.jsx;
+      originalCodeRef.current = origJsx
+        ? {
+            jsx: origJsx,
+            tailwind: data.generated_code?.tailwind || '',
+            json: data.generated_code?.json || JSON.stringify(initialized, null, 2),
+            ...(data.generated_code?.production_jsx ? { production_jsx: data.generated_code.production_jsx } : {}),
+          }
+        : null;
+
+      const preferredJsx = data?.generated_code?.jsx || data?.generated_code?.production_jsx;
       if (preferredJsx) {
         setCodeSnippets({
           jsx: preferredJsx,
@@ -378,6 +404,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
         jsx: currentCode.jsx,
         tailwind: currentCode.tailwind,
         json: currentCode.json,
+        production_jsx: currentCode.production_jsx || null,
       }
     };
     const saved = saveProject(projectPayload);
@@ -401,6 +428,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
               setCloudId(created.id);
               const updatedLocal = saveProject({ ...projectPayload, cloudId: created.id, isCloud: true });
               if (onProjectUpdated) {
+                isInternalSaveRef.current = true;
                 onProjectUpdated(updatedLocal);
               }
             }
@@ -413,6 +441,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
       syncCloud();
     }
     if (onProjectUpdated) {
+      isInternalSaveRef.current = true;
       onProjectUpdated(saved);
     }
     setIsSaved(true);
@@ -422,28 +451,33 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
   const handleUpdateElement = (updatedFields) => {
     if (selectedElementIndex === null || !elements[selectedElementIndex]) return;
 
-    setElements((prev) => {
-      const updated = prev.map((el, idx) => {
-        if (idx === selectedElementIndex) {
-          const merged = { ...el, ...updatedFields };
-          if (updatedFields.name) {
-            merged.name = updatedFields.name;
-            merged.label = updatedFields.name;
-            merged.color = COLOR_MAP[updatedFields.name.toLowerCase()] || 'bg-cyan-500';
-          }
-          return merged;
+    const updated = elements.map((el, idx) => {
+      if (idx !== selectedElementIndex) return el;
+      const merged = { ...el, ...updatedFields };
+      if (updatedFields.name) {
+        merged.name = updatedFields.name;
+        merged.color = COLOR_MAP[updatedFields.name.toLowerCase()] || 'bg-cyan-500';
+        if (!merged.text) {
+          const carried = merged.label_above || merged.brand_name;
+          if (carried) merged.text = carried;
         }
-        return el;
-      });
-
-      const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
-      setCodeSnippets(newCode);
-      setHasRefinedJsx(false);
-      setPreviewMode('inspector');
-      autoSaveCurrentAst(updated, newCode, projectName);
-
-      return updated;
+      }
+      if (
+        updatedFields.text !== undefined &&
+        ['brandheader', 'brand_header'].includes((merged.name || '').toLowerCase()) &&
+        updatedFields.brand_name === undefined
+      ) {
+        merged.brand_name = updatedFields.text;
+      }
+      return merged;
     });
+
+    const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
+    setElements(updated);
+    setCodeSnippets(newCode);
+    setHasRefinedJsx(false);
+    setPreviewMode('inspector');
+    autoSaveCurrentAst(updated, newCode, projectName);
   };
 
   // Delete element from AST
@@ -451,22 +485,19 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
     const targetIdx = typeof indexToDelete === 'number' ? indexToDelete : selectedElementIndex;
     if (targetIdx === null) return;
 
-    setElements((prev) => {
-      const updated = prev.filter((_, idx) => idx !== targetIdx);
-      setSelectedElementIndex(null);
+    const updated = elements.filter((_, idx) => idx !== targetIdx);
+    const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
 
-      const newCode = generateJsxAndTailwind(updated, projectName, activeTheme);
-      setCodeSnippets(newCode);
-      setHasRefinedJsx(false);
-      setPreviewMode('inspector');
-      autoSaveCurrentAst(updated, newCode, projectName);
+    setElements(updated);
+    setSelectedElementIndex(null);
+    setCodeSnippets(newCode);
+    setHasRefinedJsx(false);
+    setPreviewMode('inspector');
+    autoSaveCurrentAst(updated, newCode, projectName);
 
-      setToastMessage('Element removed from layout');
-      setShowToast(true);
-      setTimeout(() => setShowToast(false), 2500);
-
-      return updated;
-    });
+    setToastMessage('Element removed from layout');
+    setShowToast(true);
+    setTimeout(() => setShowToast(false), 2500);
   };
 
   // Reset to Original AI Detection
@@ -481,16 +512,17 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
     const origTheme = normalizeThemeName(data?.theme || activeTheme);
     setActiveTheme(origTheme);
-    const origVlmJsx = isVlmEngine ? (data?.generated_code?.production_jsx || data?.generated_code?.jsx) : null;
-    const newCode = origVlmJsx
+    const origVlmCode = isVlmEngine && originalCodeRef.current?.jsx ? originalCodeRef.current : null;
+    const newCode = origVlmCode
       ? {
-          jsx: origVlmJsx,
-          tailwind: data?.generated_code?.tailwind || '',
-          json: data?.generated_code?.json || JSON.stringify(restored, null, 2),
+          jsx: origVlmCode.jsx,
+          tailwind: origVlmCode.tailwind || '',
+          json: origVlmCode.json || JSON.stringify(restored, null, 2),
+          ...(origVlmCode.production_jsx ? { production_jsx: origVlmCode.production_jsx } : {}),
         }
       : generateJsxAndTailwind(restored, projectName, origTheme);
     setCodeSnippets(newCode);
-    setPreviewMode(origVlmJsx ? 'vlm' : 'inspector');
+    setPreviewMode(origVlmCode ? 'vlm' : 'inspector');
     autoSaveCurrentAst(restored, newCode, projectName, origTheme);
 
     setToastMessage('Reverted to original AI detection');
@@ -1020,7 +1052,9 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
                     <div className="flex items-center gap-2 truncate">
                       <span className={`w-2.5 h-2.5 rounded shrink-0 ${item.color || 'bg-cyan-500'}`} aria-hidden="true" />
                       <span className="font-medium capitalize truncate">{item.name.replace('_', ' ')}</span>
-                      {item.text && <span className="text-[10px] text-zinc-400 truncate">"{item.text}"</span>}
+                      {(item.text || item.label_above || item.brand_name) && (
+                        <span className="text-[10px] text-zinc-400 truncate">"{item.text || item.label_above || item.brand_name}"</span>
+                      )}
                     </div>
                     <span className="font-mono text-zinc-400 text-[11px] shrink-0">{item.conf || '95%'}</span>
                   </button>
@@ -1253,7 +1287,7 @@ export default function StudioResultView({ data, sketchImage, onReset, onNavigat
 
                               // 3. TextBox: Explicit <label> + focus-ring <input>
                               if (type === "textbox" || type === "text_box" || type.includes("textbox") || type.includes("input") || type.includes("field") || type === "text") {
-                                const rawLbl = el.label_above || (el.label && !['textbox', 'input', 'textfield', 'input_field'].includes(el.label.toLowerCase()) ? el.label : '');
+                                const rawLbl = el.label_above || (el.label && !Object.prototype.hasOwnProperty.call(COLOR_MAP, el.label.toLowerCase()) && !['input', 'textfield', 'input_field', 'text_box'].includes(el.label.toLowerCase()) ? el.label : '');
                                 const ph = el.placeholder || cleanText || '';
                                 const isPwd = el.type === 'password' || ph.toLowerCase().includes('password') || (rawLbl && rawLbl.toLowerCase().includes('password'));
                                 const isEmail = el.type === 'email' || ph.toLowerCase().includes('email') || ph.includes('@') || (rawLbl && rawLbl.toLowerCase().includes('email'));

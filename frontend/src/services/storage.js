@@ -89,14 +89,23 @@ export function saveProject(projectData) {
 
   const thumbnail = projectData.thumbnail || projectData.preview || existing?.thumbnail || existing?.preview || '';
 
+  const hasExplicitProdJsx = Object.prototype.hasOwnProperty.call(
+    projectData.generated_code || {},
+    'production_jsx'
+  );
+  const nextJsx = projectData.generated_code?.jsx || existing?.generated_code?.jsx || "";
+  const preservedProdJsx = hasExplicitProdJsx
+    ? projectData.generated_code.production_jsx
+    : (existing?.generated_code?.production_jsx && nextJsx === existing?.generated_code?.production_jsx
+        ? existing.generated_code.production_jsx
+        : null);
+
   const generatedCode = {
     framework: projectData.generated_code?.framework || existing?.generated_code?.framework || "React + Tailwind",
-    jsx: projectData.generated_code?.jsx || existing?.generated_code?.jsx || "",
+    jsx: nextJsx,
     tailwind: projectData.generated_code?.tailwind || existing?.generated_code?.tailwind || "",
     json: projectData.generated_code?.json || existing?.generated_code?.json || "",
-    ...(projectData.generated_code?.production_jsx || existing?.generated_code?.production_jsx
-      ? { production_jsx: projectData.generated_code?.production_jsx || existing?.generated_code?.production_jsx }
-      : {})
+    ...(preservedProdJsx ? { production_jsx: preservedProdJsx } : {})
   };
 
   const name = (

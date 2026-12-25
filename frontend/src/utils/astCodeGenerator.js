@@ -369,9 +369,17 @@ function isFooterPromptText(text) {
   );
 }
 
+const COMPONENT_TYPE_LABEL_NOISE = new Set([
+  'textbox', 'text_box', 'input', 'textfield', 'input_field',
+  'button', 'btn', 'submit', 'heading', 'header', 'title',
+  'checkbox', 'check_box', 'radiobutton', 'radio_button', 'radio',
+  'select', 'dropdown', 'link', 'anchor', 'footerlink', 'footer_link',
+  'paragraph', 'label', 'image', 'brandheader', 'heroimage',
+]);
+
 function resolveInputFields(el, idx = 0) {
   let rawLabel = el.label_above;
-  if (!rawLabel && el.label && !['textbox', 'input', 'textfield', 'input_field'].includes(el.label.toLowerCase())) {
+  if (!rawLabel && el.label && !COMPONENT_TYPE_LABEL_NOISE.has(String(el.label).toLowerCase())) {
     rawLabel = el.label;
   }
   const cleanLabel = cleanOcrTextValue(rawLabel);
@@ -634,7 +642,8 @@ function renderElement(
   if (['select', 'dropdown'].includes(type)) {
     const opt = customText || 'Choose workspace role...';
     const labelForAttr = isJsx ? 'htmlFor' : 'for';
-    const selectLabel = cleanOcrTextValue(el.label_above || el.label) || 'Select Option';
+    const rawSelectLabel = el.label_above || (el.label && !COMPONENT_TYPE_LABEL_NOISE.has(String(el.label).toLowerCase()) ? el.label : '');
+    const selectLabel = cleanOcrTextValue(rawSelectLabel) || cleanText || 'Select Option';
     const selectId = makeFieldId('select', selectLabel, idx);
     return `<div ${attr}="relative w-full space-y-1.5">
   <label ${labelForAttr}="${selectId}" ${attr}="${pal.label}">${selectLabel}</label>

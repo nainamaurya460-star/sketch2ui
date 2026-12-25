@@ -3,6 +3,7 @@ Phase 2: Hybrid Multimodal Vision-LLM Reasoning Engine
 Location: app/services/multimodal_service.py
 """
 import os
+import re
 import json
 import time
 import logging
@@ -15,6 +16,41 @@ from app.core.config import get_gemini_api_key, GEMINI_MODEL, is_local_cv_enable
 logger = logging.getLogger(__name__)
 
 GEMINI_CONFIG_ERROR_MSG = "GEMINI_API_KEY is missing or invalid. Please configure your .env file."
+
+
+def _redact_api_key(text: str, api_key: Optional[str] = None) -> str:
+    """Scrubs Gemini API key patterns and the active key value from error text."""
+    cleaned = text or ""
+    if api_key and len(api_key) >= 4:
+        cleaned = cleaned.replace(api_key, "[REDACTED]")
+    cleaned = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "[REDACTED]", cleaned)
+    cleaned = re.sub(r"(?i)(key=)[^&\s\"']+", r"\1[REDACTED]", cleaned)
+    return cleaned
+
+
+def _extract_gemini_error_snippet(body: str, api_key: Optional[str] = None, max_len: int = 180) -> str:
+    """Extracts a concise, key-redacted error reason snippet from a Gemini REST error body."""
+    reason = ""
+    if body:
+        try:
+            parsed = json.loads(body)
+            if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+                err_obj = parsed["error"]
+                msg = str(err_obj.get("message") or "").strip()
+                err_status = str(err_obj.get("status") or "").strip()
+                if msg and err_status:
+                    reason = f"{err_status}: {msg}"
+                else:
+                    reason = msg or err_status
+        except Exception:
+            pass
+        if not reason:
+            reason = re.sub(r"\s+", " ", body).strip()
+
+    reason = _redact_api_key(reason, api_key)
+    if len(reason) > max_len:
+        return reason[: max_len - 3].rstrip() + "..."
+    return reason
 
 
 class GeminiConfigurationError(RuntimeError):
@@ -414,7 +450,7 @@ class MultimodalVisionService:
                 latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
                 logger.warning(
                     f"[VLM SDK Error] model={self.model} latency_ms={latency_ms} "
-                    f"type={type(e).__name__} detail={e}. Trying REST API fallback."
+                    f"type={type(e).__name__} detail={_redact_api_key(str(e), current_key)}. Trying REST API fallback."
                 )
 
         # 2. Secondary path: Direct Gemini REST HTTP API
@@ -469,16 +505,18 @@ class MultimodalVisionService:
             resp = client.post(url, json=payload)
             latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
             if resp.status_code != 200:
+                snippet = _extract_gemini_error_snippet(resp.text, api_key=api_key)
                 logger.error(
                     f"[VLM REST Error] model={self.model} status={resp.status_code} "
-                    f"latency_ms={latency_ms} body={resp.text[:500]}"
+                    f"latency_ms={latency_ms} reason={snippet}"
                 )
                 body_lower = resp.text.lower()
                 if resp.status_code in (401, 403) or (
                     resp.status_code == 400 and ("api key" in body_lower or "api_key" in body_lower)
                 ):
-                    raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
-                raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
+                    detail = f"{GEMINI_CONFIG_ERROR_MSG} ({snippet})" if snippet else GEMINI_CONFIG_ERROR_MSG
+                    raise GeminiConfigurationError(detail)
+                raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {snippet}")
             data = resp.json()
             usage = data.get("usageMetadata", {})
             self.last_metrics = {
@@ -582,7 +620,7 @@ class MultimodalVisionService:
                 latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
                 logger.warning(
                     f"[VLM Refine SDK Error] model={self.model} latency_ms={latency_ms} "
-                    f"type={type(e).__name__} detail={e}. Trying REST API fallback."
+                    f"type={type(e).__name__} detail={_redact_api_key(str(e), current_key)}. Trying REST API fallback."
                 )
 
         # 2. Secondary path: Direct Gemini REST HTTP API
@@ -610,16 +648,18 @@ class MultimodalVisionService:
             resp = client.post(url, json=payload)
             latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 1)
             if resp.status_code != 200:
+                snippet = _extract_gemini_error_snippet(resp.text, api_key=api_key)
                 logger.error(
                     f"[VLM Refine REST Error] model={self.model} status={resp.status_code} "
-                    f"latency_ms={latency_ms} body={resp.text[:500]}"
+                    f"latency_ms={latency_ms} reason={snippet}"
                 )
                 body_lower = resp.text.lower()
                 if resp.status_code in (401, 403) or (
                     resp.status_code == 400 and ("api key" in body_lower or "api_key" in body_lower)
                 ):
-                    raise GeminiConfigurationError(GEMINI_CONFIG_ERROR_MSG)
-                raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {resp.text}")
+                    detail = f"{GEMINI_CONFIG_ERROR_MSG} ({snippet})" if snippet else GEMINI_CONFIG_ERROR_MSG
+                    raise GeminiConfigurationError(detail)
+                raise RuntimeError(f"Gemini API returned HTTP {resp.status_code}: {snippet}")
             data = resp.json()
             logger.info(f"[VLM Refine] model={self.model} path=rest theme={theme} latency_ms={latency_ms}")
             try:

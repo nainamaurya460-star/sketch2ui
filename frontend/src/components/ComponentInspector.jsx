@@ -56,7 +56,10 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
   if (!element) return null;
 
   const currentType = element.name || 'TextBox';
-  const isButton = ['button', 'btn', 'submit'].includes(currentType.toLowerCase());
+  const normalizedType = currentType.toLowerCase();
+  const isButton = ['button', 'btn', 'submit'].includes(normalizedType);
+  const isInputField = ['textbox', 'text_box', 'input', 'input_field', 'textfield', 'select', 'dropdown'].includes(normalizedType);
+  const isBrandHeader = ['brandheader', 'brand_header'].includes(normalizedType);
 
   return (
     <>
@@ -124,9 +127,8 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
             value={currentType}
             onChange={(e) => {
               const newType = e.target.value;
-              onUpdateElement({ 
+              onUpdateElement({
                 name: newType,
-                label: newType,
                 color: COLOR_MAP[newType.toLowerCase()] || 'bg-cyan-500'
               });
             }}
@@ -140,21 +142,69 @@ export default function ComponentInspector({ element, onUpdateElement, onDeleteE
           </select>
         </div>
 
-        {/* 2. Text / Placeholder Input */}
+        {/* 2. Text / Label & Placeholder Inputs */}
         <div className="space-y-2">
           <label htmlFor="inspector-element-text" className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
             <Type className="w-3 h-3 text-cyan-400" aria-hidden="true" />
-            <span>{isButton ? 'Button Label' : 'Label / Placeholder Text'}</span>
+            <span>
+              {isButton
+                ? 'Button Label'
+                : isInputField
+                  ? 'Field Label'
+                  : isBrandHeader
+                    ? 'Brand Name'
+                    : 'Label / Text'}
+            </span>
           </label>
           <input
             id="inspector-element-text"
             type="text"
-            value={element.text || ''}
-            placeholder={isButton ? 'e.g. Submit, Cancel' : 'e.g. Enter your email...'}
-            onChange={(e) => onUpdateElement({ text: e.target.value })}
+            value={
+              isInputField
+                ? (element.label_above ?? element.text ?? '')
+                : isBrandHeader
+                  ? (element.brand_name ?? element.text ?? '')
+                  : (element.text || '')
+            }
+            placeholder={
+              isButton
+                ? 'e.g. Submit, Cancel'
+                : isInputField
+                  ? 'e.g. Email Address'
+                  : isBrandHeader
+                    ? 'e.g. Acme Cloud'
+                    : 'e.g. Welcome Back'
+            }
+            onChange={(e) => {
+              const val = e.target.value;
+              if (isInputField) {
+                onUpdateElement({ label_above: val, text: val });
+              } else if (isBrandHeader) {
+                onUpdateElement({ brand_name: val, text: val });
+              } else {
+                onUpdateElement({ text: val });
+              }
+            }}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-cyan-500/50 focus-visible:ring-2 focus-visible:ring-cyan-400"
           />
         </div>
+
+        {isInputField && (
+          <div className="space-y-2">
+            <label htmlFor="inspector-element-placeholder" className="text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
+              <Type className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+              <span>Placeholder Text</span>
+            </label>
+            <input
+              id="inspector-element-placeholder"
+              type="text"
+              value={element.placeholder ?? ''}
+              placeholder="e.g. alex@company.com"
+              onChange={(e) => onUpdateElement({ placeholder: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-cyan-500/50 focus-visible:ring-2 focus-visible:ring-cyan-400"
+            />
+          </div>
+        )}
 
         {/* 3. Button Variant Toggle */}
         {isButton && (
